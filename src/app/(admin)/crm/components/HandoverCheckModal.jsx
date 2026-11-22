@@ -13,7 +13,7 @@ export default function HandoverCheckModal({ jobId, onHide, onSaved }) {
   const { data, isLoading, isError, error: loadError } = useGetHandoverCheckQuery(jobId, { skip: !jobId, refetchOnMountOrArgChange: true });
   const [saveDraft, { isLoading: saving }] = useSaveHandoverCheckMutation();
   const [complete, { isLoading: completing }] = useCompleteHandoverCheckMutation();
-  const [checks, setChecks] = useState([]);
+  const [ans, setAns] = useState({});   // { B: "YES" | "NO" }
   const [answer, setAnswer] = useState(null);   // "YES" | "RECHECK"
   const [note, setNote] = useState("");
   const loaded = useRef(false);
@@ -21,15 +21,16 @@ export default function HandoverCheckModal({ jobId, onHide, onSaved }) {
   useEffect(() => {
     if (!data || loaded.current) return;
     loaded.current = true;
-    setChecks(data.header.checks || []); setAnswer(data.header.answer || null); setNote(data.header.note || "");
+    setAns(data.header.itemAnswers && Object.keys(data.header.itemAnswers).length ? data.header.itemAnswers : Object.fromEntries((data.header.checks || []).map((k) => [k, "YES"]))); setAnswer(data.header.answer || null); setNote(data.header.note || "");
   }, [data]);
 
   const job = data?.job;
   const done = Boolean(data?.header?.completedAt);
   const locked = !data?.canRecord;
   const items = data?.items || [];
-  const ticked = items.filter((x) => checks.includes(x.key)).length;
-  const toggle = (k) => !locked && setChecks((c) => (c.includes(k) ? c.filter((x) => x !== k) : [...c, k]));
+  const ticked = items.filter((x) => ans[x.key] === "YES").length;
+  const answered = items.filter((x) => ans[x.key]).length;
+  const choose = (k, v) => !locked && setAns((a) => ({ ...a, [k]: a[k] === v ? undefined : v }));
   const fail = (m) => Swal.fire({ title: "Please check", text: m, icon: "error", confirmButtonColor: "#111" });
   const letter = (key) => key.toLowerCase();
 
@@ -37,17 +38,33 @@ export default function HandoverCheckModal({ jobId, onHide, onSaved }) {
     if (!answer) return fail("Select Yes or Need to recheck.");
     if (answer === "RECHECK") {
       if (!note.trim()) return fail("Enter what must be rechecked.");
-      try { await saveDraft({ jobId, checks, answer, note }).unwrap(); Swal.fire({ title: "Saved", text: "The stage stays open until everything is cleared.", icon: "info", timer: 1800, showConfirmButton: false }); } catch (ex) { fail(ex?.data?.message || "Could not save."); }
+      try { await saveDraft({ jobId, itemAnswers: ans, answer, note }).unwrap(); Swal.fire({ title: "Saved", text: "The stage stays open until everything is cleared.", icon: "info", timer: 1800, showConfirmButton: false }); } catch (ex) { fail(ex?.data?.message || "Could not save."); }
       return;
     }
-    if (ticked < items.length) return fail(`Tick all the items first (${items.length - ticked} left).`);
+    if (answered < items.length) return fail(`Select Yes or No for every item first (${items.length - answered} left).`);
+    if (ticked < items.length) return fail(`${items.length - ticked} item(s) are marked No. Select "Need to recheck" and write what must be fixed.`);
     const c = await Swal.fire({ title: "All the facts are cleared?", text: "The stage completes.", icon: "question", showCancelButton: true, confirmButtonText: "Yes, complete", confirmButtonColor: "#15803d" });
     if (!c.isConfirmed) return;
     try {
-      const r = await complete({ jobId, checks, answer: "YES" }).unwrap();
+      const r = await complete({ jobId, itemAnswers: ans, answer: "YES" }).unwrap();
       onSaved?.({ jobId, stageCompleted: Boolean(r.stageCompleted) });
       onHide();
     } catch (ex) { fail(ex?.data?.message || "Could not complete."); }
+  };
+
+  const money = (n) => `Rs. ${Number(n || 0).toLocaleString("en-LK", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  const invoiceCard = (inv) => {
+    const st = !inv ? "NONE" : inv.status === "PAID" ? "PAID" : inv.status === "CANCELLED" ? "CANCELLED" : inv.status === "PARTIAL" ? "PARTIAL" : "UNPAID";
+    const label = { PAID: "Paid", PARTIAL: "Partly paid", UNPAID: "Unpaid", CANCELLED: "Cancelled", NONE: "No invoice yet" }[st];
+    const icon = { PAID: "mdi:check-circle", PARTIAL: "mdi:progress-clock", UNPAID: "mdi:alert-circle", CANCELLED: "mdi:cancel", NONE: "mdi:file-question-outline" }[st];
+    return (
+      <div className={`hc-card hc-pay ${st.toLowerCase()}`}>
+        <div className="hc-title"><Icon icon="mdi:receipt-text-outline" width="20" height="20" /> Invoice payment</div>
+        <div className="hc-payrow">
+          <span className="hc-paybadge"><Icon icon={icon} width="22" height="22" /> {label}</span>
+        </div>
+      </div>
+    );
   };
 
   const body = () => {
@@ -61,19 +78,24 @@ export default function HandoverCheckModal({ jobId, onHide, onSaved }) {
           <div><div className="small text-muted">Vehicle</div><b>{job.regNo}</b></div>
           <div><div className="small text-muted">Customer</div><b>{job.customerName}</b></div>
         </div>
-        {done && <Alert variant="success" className="d-flex align-items-center gap-2"><Icon icon="mdi:check-decagram" width="24" height="24" /> All the facts are cleared · {new Date(data.header.completedAt).toLocaleString()}</Alert>}
+        {done && <Alert variant="success" className="d-flex align-items-center gap-2"><Icon icon="mdi:check-decagram" width="24" height="24" /> Handover Readiness completed · {new Date(data.header.completedAt).toLocaleString()}</Alert>}
         {!done && !data.canRecord && <Alert variant="info">This job has not reached this stage yet.</Alert>}
+        {invoiceCard(data.invoice)}
         <div className="d-flex align-items-center gap-3 mb-3">
           <ProgressBar now={items.length ? (ticked / items.length) * 100 : 0} variant="success" style={{ flex: 1, height: 10 }} />
-          <span className="small fw-semibold">{ticked} / {items.length}</span>
+          <span className="small fw-semibold">{ticked} / {items.length} ready</span>
         </div>
         <div className="hc-card">
           <div className="hc-title"><Icon icon="mdi:clipboard-check-outline" width="20" height="20" /> Before handing over the vehicle</div>
           {items.map((x) => (
-            <label key={x.key} className={`hc-row ${checks.includes(x.key) ? "on" : ""} ${locked ? "lock" : ""}`}>
-              <Form.Check type="checkbox" disabled={locked} checked={checks.includes(x.key)} onChange={() => toggle(x.key)} />
-              <span className="hc-l">{letter(x.key)}.</span><span style={{ flex: 1 }}>{x.label}</span>
-            </label>
+            <div key={x.key} className={`hc-row hc-sel ${ans[x.key] === "YES" ? "on" : ans[x.key] === "NO" ? "bad" : ""} ${locked ? "lock" : ""}`}>
+              <span className="hc-l">{letter(x.key)}.</span><span style={{ flex: 1, minWidth: 140 }}>{x.label}</span>
+              <div className="hc-seg">
+                {[["YES", "Yes", "mdi:check"], ["NO", "No", "mdi:close"]].map(([v, t, ic]) => (
+                  <button key={v} type="button" disabled={locked} className={`hc-segbtn ${ans[x.key] === v ? (v === "YES" ? "yes" : "no") : ""}`} onClick={() => choose(x.key, v)}><Icon icon={ic} width="16" height="16" /> {t}</button>
+                ))}
+              </div>
+            </div>
           ))}
         </div>
         <div className="hc-card">
@@ -114,6 +136,20 @@ export default function HandoverCheckModal({ jobId, onHide, onSaved }) {
         .hc-row.lock { cursor: default; }
         .hc-row .form-check { margin: 0; min-height: 0; }
         .hc-l { width: 20px; color: #6b7280; font-weight: 600; }
+        .hc-pay { border-left: 5px solid #9ca3af; }
+        .hc-pay.paid { border-left-color: #16a34a; } .hc-pay.unpaid { border-left-color: #dc2626; } .hc-pay.partial { border-left-color: #d97706; }
+        .hc-payrow { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 24px; }
+        .hc-paybadge { display: inline-flex; align-items: center; gap: 8px; font-weight: 800; padding: 6px 14px; border-radius: 999px; background: #e5e7eb; color: #374151; }
+        .hc-pay.paid .hc-paybadge { background: #dcfce7; color: #166534; } .hc-pay.unpaid .hc-paybadge { background: #fee2e2; color: #991b1b; } .hc-pay.partial .hc-paybadge { background: #fef3c7; color: #92400e; }
+        .hc-paynums { display: flex; flex-wrap: wrap; gap: 6px 22px; }
+        .hc-paynums span { display: block; font-size: .72rem; color: #6b7280; } .hc-paynums b.due { color: #b91c1c; }
+        .hc-row.hc-sel { cursor: default; flex-wrap: wrap; }
+        .hc-row.bad { border-color: #d97706; background: #fffbeb; }
+        .hc-seg { display: inline-flex; gap: 6px; }
+        .hc-segbtn { display: inline-flex; align-items: center; gap: 6px; min-height: 40px; padding: 0 16px; border-radius: 10px; border: 1.5px solid #d6d9de; background: #fff; font-weight: 700; }
+        .hc-segbtn.yes { border-color: #16a34a; background: #dcfce7; color: #14532d; }
+        .hc-segbtn.no { border-color: #d97706; background: #fef3c7; color: #92400e; }
+        .hc-segbtn:disabled { opacity: .7; }
         .hc-choice { display: inline-flex; align-items: center; gap: 8px; min-height: 46px; padding: 0 22px; border-radius: 12px; border: 1.5px solid #d6d9de; background: #fff; font-weight: 700; }
         .hc-choice.yes { border-color: #16a34a; background: #f0fdf4; color: #14532d; }
         .hc-choice.no { border-color: #d97706; background: #fffbeb; color: #92400e; }
@@ -121,7 +157,7 @@ export default function HandoverCheckModal({ jobId, onHide, onSaved }) {
       <Modal.Header closeButton closeVariant="white" className="hc-head">
         <Modal.Title className="fs-5 d-flex align-items-center gap-3 text-white">
           <Icon icon="mdi:car-key" width="30" height="30" />
-          <span>{job && /wash/i.test(job.departmentName) ? "Delivery Arrangement" : "Handover Readiness"}{job && <span className="fw-normal" style={{ color: "rgba(255,255,255,.75)" }}>{` / ${job.departmentName} Department`}</span>}</span>
+          <span>Handover Readiness{job && <span className="fw-normal" style={{ color: "rgba(255,255,255,.75)" }}>{` / ${job.departmentName} Department`}</span>}</span>
         </Modal.Title>
       </Modal.Header>
       <Modal.Body>{body()}</Modal.Body>

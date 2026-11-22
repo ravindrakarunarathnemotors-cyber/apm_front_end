@@ -8,7 +8,7 @@ const teamInspectionApi = apiSlice.injectEndpoints({
       query: (jobId) => `/team_inspection/jobs/${jobId}/team-inspection`,
       providesTags: ["Evidence"],
     }),
-    saveTeamInspection: builder.mutation({        // { jobId, checks, trialNeeded, trialPerson, jobCardNote }  (draft)
+    saveTeamInspection: builder.mutation({        // { jobId, checks, repairChecks, trialNeeded, trialPerson, jobCardNote }  (draft)
       query: ({ jobId, ...body }) => ({ url: `/team_inspection/jobs/${jobId}/team-inspection`, method: "PUT", body }),
     }),
     completeTeamInspection: builder.mutation({    // same body: saves it and moves the job to the next stage

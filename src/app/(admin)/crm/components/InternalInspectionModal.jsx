@@ -207,7 +207,7 @@ export default function InternalInspectionModal({ jobId, onHide, onSaved }) {
           const all = s.items.length + extra.length;
           return (
             <div key={s.key} className="col-12">
-            <Card className="mb-0" defaultOpen={false} title={s.title} icon={ui.icon} color={ui.color} summary={`${count} / ${all} confirmed`} done={all > 0 && count === all}
+            <Card className="mb-0" defaultOpen={s.key === "SPARE_PARTS"} title={s.title} icon={ui.icon} color={ui.color} summary={`${count} / ${all} confirmed`} done={all > 0 && count === all}
               right={!readOnly && s.items.length > 0 && <Button size="sm" variant="outline-secondary" onClick={() => selectAll(s)}>{s.items.every((i) => checked.includes(i.id)) ? "Clear all" : "Confirm all"}</Button>}>
               {s.key === "PRE_REPAIR" && ap && (
                 <div className="rounded-3 p-2 px-3 mb-3 small" style={{ background: "#fff1f2", border: "1px dashed #c8102e" }}>

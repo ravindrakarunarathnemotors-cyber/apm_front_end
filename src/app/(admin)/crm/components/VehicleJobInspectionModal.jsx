@@ -19,7 +19,7 @@ import SparePartsSections from "./SparePartsSections";
 import InvoiceModal from "./InvoiceModal";
 import { useSetJobSpareMarkupMutation } from "./priceAdjustmentApi";
 import { useLazyGetInspectionHistoryQuery } from "./inspectionHistoryApi";
-import { useSetJobMarkupMutation, useSetRepairWarrantyMutation, useUpdateRepairQtyMutation } from "./inspectionQtyApi";
+import { useSetJobMarkupMutation, useSetRepairWarrantyMutation, useUpdateRepairQtyMutation, useSetRepairLineMarkupMutation } from "./inspectionQtyApi";
 
 // Mechanical Stage 7 · Vehicle Job Inspection
 // Props: jobId, onHide, onSaved?({ jobId, stageCompleted })
@@ -230,6 +230,8 @@ const PA_CSS = `
 `;
 function PriceAdjust({ title, sub, value, options, onChange, disabled, busy, base, final, pctNow, showAdj, onShowAdj, switchId, empty }) {
   const diff = Math.round((final - base) * 100) / 100;
+  const adjusted = diff !== 0 || pctNow > 0;   // true also when only individual lines carry a price adjustment
+  const effPct = base > 0 ? Math.round((diff / base) * 10000) / 100 : pctNow;
   return (
     <div className="pa">
       <div className="pa-h">
@@ -246,9 +248,9 @@ function PriceAdjust({ title, sub, value, options, onChange, disabled, busy, bas
       </div>
       <div className="pa-foot">
         <div className="pa-sum">
-          {empty ? "Add items to see the effect." : pctNow > 0 ? <>Base <b>{money(base)}</b> <span className="up">+ {money(diff)} ({pctNow}%)</span> = <b>{money(final)}</b></> : <>No price adjustment · <b>{money(final)}</b></>}
+          {empty ? "Add items to see the effect." : adjusted ? <>Base <b>{money(base)}</b> <span className="up">+ {money(diff)} ({effPct}%)</span> = <b>{money(final)}</b></> : <>No price adjustment · <b>{money(final)}</b></>}
         </div>
-        <Form.Check type="switch" id={switchId} label="Show price breakdown" checked={showAdj && pctNow > 0} disabled={pctNow === 0} onChange={(e) => onShowAdj(e.target.checked)} />
+        <Form.Check type="switch" id={switchId} label="Show price breakdown" checked={showAdj && adjusted} disabled={!adjusted} onChange={(e) => onShowAdj(e.target.checked)} />
       </div>
     </div>
   );
@@ -439,6 +441,7 @@ export default function VehicleJobInspectionModal({ jobId, onHide, onSaved }) {
   const [showAdjSpare, setShowAdjSpare] = useState(false); // Spare parts: its own switch
   const [updateQty] = useUpdateRepairQtyMutation();
   const [setRepairWarranty] = useSetRepairWarrantyMutation();
+  const [setLineMarkup] = useSetRepairLineMarkupMutation();
   const [setMarkup, { isLoading: savingMarkup }] = useSetJobMarkupMutation();
   const [setSpareMarkup, { isLoading: savingSpareMarkup }] = useSetJobSpareMarkupMutation();
   const [qtyLive, setQtyLive] = useState({}); // qty typed in the Repair list table (saved when the cursor leaves the box)
@@ -492,16 +495,18 @@ export default function VehicleJobInspectionModal({ jobId, onHide, onSaved }) {
   // price adjustment (markup %) of the job: added to EACH repair line and EACH spare part line separately, then summed
   const pct = Number(data?.markupPercent || 0);
   // the % is added to the UNIT PRICE of each line, so the line amount = qty x (unit price + %)
-  const adjUnit = (u) => Math.round((Number(u) || 0) * (100 + pct)) / 100;
+  const adjUnit = (u, own) => Math.round((Number(u) || 0) * (100 + (own != null ? Number(own) : pct))) / 100; // own = the line's individual % (null = follow the job %)
+  const linePct = (r) => (r?.markupPercent != null ? Number(r.markupPercent) : pct);
+  const changeLinePct = async (r, v) => { try { await setLineMarkup({ jobId, itemId: r.id, percent: v === "same" ? null : Number(v) }).unwrap(); } catch (ex) { fail(ex, "Could not change the price adjustment of this item."); } };
   // spare parts have their own adjustment (by default the same as the repair one)
   const sparePct = Number(data?.sparePercent ?? data?.markupPercent ?? 0);
-  const adjUnitS = (u) => Math.round((Number(u) || 0) * (100 + sparePct)) / 100;
+  const adjUnitS = (u, own) => Math.round((Number(u) || 0) * (100 + (own != null ? Number(own) : sparePct))) / 100;
   // "Warranty available? Yes": a line marked as a warranty claim is shown as "Warranty claim" and is not charged
   const wOn = warranty === true;
   const claimed = (x) => Boolean(wOn && x?.warrantyClaim);
-  const repairGross = active.filter((r) => !claimed(r)).reduce((sum, r) => sum + (r.qty || 1) * adjUnit(r.unitPrice ?? r.amount), 0);
+  const repairGross = active.filter((r) => !claimed(r)).reduce((sum, r) => sum + (r.qty || 1) * adjUnit(r.unitPrice ?? r.amount, r.markupPercent), 0);
   const spareGross = spData
-    ? (spData.items || []).filter((i) => !claimed(i)).reduce((sum, i) => sum + i.qty * adjUnitS(i.unitPrice), 0)
+    ? (spData.items || []).filter((i) => !claimed(i)).reduce((sum, i) => sum + i.qty * adjUnitS(i.unitPrice, i.markupPercent), 0)
       + (spData.quotes || []).filter((q) => q.quotedPrice != null).reduce((sum, q) => sum + adjUnitS(q.quotedPrice), 0)
     : 0;
   const repairBase = active.filter((r) => !claimed(r)).reduce((sum, r) => sum + (r.qty || 1) * Number(r.unitPrice ?? r.amount ?? 0), 0);
@@ -603,7 +608,7 @@ export default function VehicleJobInspectionModal({ jobId, onHide, onSaved }) {
   const add = async () => {
     const p = checkItem(form); if (p) return problem(p, "repair");
     setError("");
-    try { await addItem({ jobId, ...itemOf(form) }).unwrap(); setForm({ description: "", qty: "1", amount: "", repairType: "" }); } catch (ex) { fail(ex, "Could not add the repair item."); }
+    try { await addItem({ jobId, ...itemOf(form), manual: true }).unwrap(); setForm({ description: "", qty: "1", amount: "", repairType: "" }); } catch (ex) { fail(ex, "Could not add the repair item."); }
   };
   const alternate = async () => {
     const p = checkItem(edit); if (p) return problem(p, "repair");
@@ -629,7 +634,10 @@ export default function VehicleJobInspectionModal({ jobId, onHide, onSaved }) {
   };
   // per repair type: false = only the ticked child types are shown (default), true = every child type is shown to tick / untick
   const [openGroups, setOpenGroups] = useState({});
-  const [addDept, setAddDept] = useState("");   // department chosen in "Add another repair type" (empty = this department)
+  const [addDept, setAddDept] = useState("");   // (kept) department chosen in "Add another repair type"
+  const [rtQ, setRtQ] = useState("");             // search box: add a repair type of ANY department
+  const [rtOpen, setRtOpen] = useState(false);
+  const [childQ, setChildQ] = useState({});        // per repair type: search inside its child types
   const toggleGroup = (name) => setOpenGroups((m) => ({ ...m, [name]: !m[name] }));
   const toggleType = (t) => setRepairTypes((cur) => (cur.includes(t) ? cur.filter((x) => x !== t) : [...cur, t]));
 
@@ -780,6 +788,7 @@ export default function VehicleJobInspectionModal({ jobId, onHide, onSaved }) {
         .vj-modal .vj-adj-sw .form-check-input { width: 2.4em; height: 1.3em; }
         .vj-modal .vj-adj-sw.off { opacity: .6; }
         @media (max-width: 767px) { .vj-modal .vj-adj-sw { border-left: 0; padding-left: 0; border-top: 1px solid #eef0f3; padding-top: 10px; width: 100%; } }
+        .vj-modal .vj-line-pct { margin-top: 4px; } .vj-modal .vj-line-pct .form-select { font-size: .72rem; padding: 1px 22px 1px 6px; min-height: 26px; width: auto; max-width: 130px; margin-left: auto; }
         .vj-modal .vj-est-pct { display: flex; align-items: center; gap: 10px; margin-top: 10px; }
         .vj-modal .vj-est-pct label { font-size: .78rem; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: rgba(255,255,255,.7); white-space: nowrap; }
         .vj-modal .vj-est-pct .form-select { max-width: 150px; min-height: 38px; border-radius: 10px; background-color: rgba(255,255,255,.1); border: 1px solid rgba(255,255,255,.25); color: #fff; font-weight: 700; }
@@ -962,8 +971,11 @@ export default function VehicleJobInspectionModal({ jobId, onHide, onSaved }) {
                           {g.children.length > 0 && showAll && (
                             <>
                               {ticked.length === 0 && <div className="small text-muted mb-2">Tick the child types that apply. Each one is added to the Repair list.</div>}
+                              {g.children.length > 8 && (
+                                <FormControl size="sm" className="mb-2" placeholder={`Search in ${g.parent}…`} value={childQ[g.parent] || ""} onChange={(e) => setChildQ((m) => ({ ...m, [g.parent]: e.target.value }))} aria-label={`Search ${g.parent} child types`} />
+                              )}
                               <Row className="g-1">
-                                {g.children.map((c) => (
+                                {g.children.filter((c) => !(childQ[g.parent] || "").trim() || c.name.toLowerCase().includes(childQ[g.parent].trim().toLowerCase())).map((c) => (
                                   <Col key={c.id} md={6}>
                                     <Form.Check
                                       type="checkbox"
@@ -998,21 +1010,44 @@ export default function VehicleJobInspectionModal({ jobId, onHide, onSaved }) {
               )}
 
               {!readOnly && addableParents.length > 0 && (() => {
-                const depts = Object.entries(addableByDept).sort((a, b) => Number(b[1].current) - Number(a[1].current));
-                const deptName = addDept && addableByDept[addDept] ? addDept : depts[0][0];   // default: this department
+                const qq = rtQ.trim().toLowerCase();
+                const hit = (t) => String(t || "").toLowerCase().includes(qq);
+                const rows = [];
+                [...addableParents].sort((x, y) => Number(Boolean(y.isCurrent)) - Number(Boolean(x.isCurrent)) || String(x.department).localeCompare(String(y.department)) || String(x.parent).localeCompare(String(y.parent))).forEach((g) => {
+                  if (!qq || hit(g.parent) || hit(g.department)) rows.push({ key: `p${g.department}|${g.parent}`, g, child: null });
+                  if (qq) g.children.filter((c) => hit(c.name)).forEach((c) => rows.push({ key: `c${g.department}|${g.parent}|${c.id}`, g, child: c }));
+                });
+                const pick = async (r) => {
+                  setExtraParents((cur) => (cur.some((x) => x.parent === r.g.parent && x.department === r.g.department) ? cur : [...cur, { parent: r.g.parent, department: r.g.department }]));
+                  setRtQ(""); setRtOpen(false);
+                  if (r.child) await toggleChild(r.child);   // found by a child type: it is ticked as well
+                };
                 return (
-                  <div className="row g-2 mt-1">
-                    <div className="col-12 col-md-5">
-                      <FormSelect size="sm" aria-label="Department" value={deptName} onChange={(e) => setAddDept(e.target.value)}>
-                        {depts.map(([dept, v]) => <option key={dept} value={dept}>{v.current ? `${dept} (this department)` : dept}</option>)}
-                      </FormSelect>
+                  <div className="mt-2 position-relative">
+                    <div className="input-group input-group-sm">
+                      <span className="input-group-text"><Icon icon="mdi:magnify" width="16" height="16" /></span>
+                      <FormControl
+                        size="sm" value={rtQ} placeholder="Search a repair type or child type (all departments) to add…"
+                        onChange={(e) => { setRtQ(e.target.value); setRtOpen(true); }} onFocus={() => setRtOpen(true)} onBlur={() => setTimeout(() => setRtOpen(false), 180)}
+                        aria-label="Search repair types of all departments" autoComplete="off"
+                      />
+                      {rtQ && <button type="button" className="btn btn-outline-secondary" aria-label="Clear search" onMouseDown={(e) => e.preventDefault()} onClick={() => setRtQ("")}><Icon icon="mdi:close" width="16" height="16" /></button>}
                     </div>
-                    <div className="col-12 col-md-7">
-                      <FormSelect size="sm" aria-label="Add another repair type" value="" onChange={(e) => e.target.value && setExtraParents((cur) => [...cur, { parent: e.target.value, department: deptName }])}>
-                        <option value="">+ Add a {deptName} repair type...</option>
-                        {addableByDept[deptName].list.map((g) => <option key={g.parent} value={g.parent}>{g.parent}</option>)}
-                      </FormSelect>
-                    </div>
+                    {rtOpen && (
+                      <div className="border rounded-3 bg-white shadow position-absolute w-100 mt-1" style={{ zIndex: 30, maxHeight: 280, overflowY: "auto" }} role="listbox">
+                        {rows.length === 0 && <div className="small text-muted p-3">No repair type matches “{rtQ}”.</div>}
+                        {rows.slice(0, 40).map((r) => (
+                          <button key={r.key} type="button" role="option" className="d-flex align-items-center gap-2 w-100 text-start border-0 bg-transparent px-3 py-2 border-bottom" onMouseDown={(e) => e.preventDefault()} onClick={() => pick(r)}>
+                            <Icon icon={r.child ? "mdi:subdirectory-arrow-right" : "mdi:wrench-cog-outline"} width="16" height="16" className="text-muted flex-shrink-0" />
+                            <span className="flex-grow-1" style={{ minWidth: 0 }}>
+                              {r.child ? <><span className="text-muted">{r.g.parent} › </span><b>{r.child.name}</b>{r.child.price != null && <span className="text-muted"> · {money(r.child.price)}</span>}</> : <b>{r.g.parent}</b>}
+                            </span>
+                            <Badge bg={r.g.isCurrent ? "success-subtle" : "light"} text={r.g.isCurrent ? "success-emphasis" : "dark"} className="border fw-normal flex-shrink-0">{r.g.department}{r.g.isCurrent ? " (this dept)" : ""}</Badge>
+                          </button>
+                        ))}
+                        {rows.length > 40 && <div className="small text-muted px-3 py-2">Showing 40 of {rows.length}. Type more to narrow down.</div>}
+                      </div>
+                    )}
                   </div>
                 );
               })()}
@@ -1033,23 +1068,26 @@ export default function VehicleJobInspectionModal({ jobId, onHide, onSaved }) {
                         <td><FormSelect size="sm" value={edit.repairType} onChange={(e) => setEdit({ ...edit, repairType: e.target.value })}><option value="">-</option>{typeOptions.map((t) => <option key={t} value={t}>{t}</option>)}</FormSelect></td>
                         <td style={{ width: 80 }}><FormControl size="sm" type="number" min="1" step="1" className="text-end" value={edit.qty} onChange={(e) => setEdit({ ...edit, qty: e.target.value })} /></td>
                         <td style={{ width: 130 }}><FormControl size="sm" type="number" min="0" step="0.01" className="text-end" value={edit.amount} onChange={(e) => setEdit({ ...edit, amount: e.target.value })} /></td>
-                        <td className="text-end fw-semibold">{money(Number(edit.qty || 1) * adjUnit(edit.amount))}</td>
+                        <td className="text-end fw-semibold">{money(Number(edit.qty || 1) * adjUnit(edit.amount, active.find((x) => x.id === editId)?.markupPercent))}</td>
                         <td className="text-nowrap"><Button size="sm" variant="success" onClick={alternate}>Replace</Button> <Button size="sm" variant="outline-secondary" onClick={() => setEditId(null)}>Cancel</Button></td>
                       </tr>
                     ) : (
                       <tr key={r.id}>
-                        <td>{n + 1}</td><td>{r.description}{wOn && <div><ClaimPill on={Boolean(r.warrantyClaim)} disabled={readOnly} onChange={(v) => toggleClaim(r, v)} /></div>}</td><td className="small text-muted">{r.repairType || "-"}</td><td className="text-end">
+                        <td>{n + 1}</td><td>{r.description}{r.isManual && <Badge bg="warning" text="dark" className="ms-2 fw-semibold" title="Typed in by hand (not from the repair type list)">Manual entry</Badge>}{wOn && <div><ClaimPill on={Boolean(r.warrantyClaim)} disabled={readOnly} onChange={(v) => toggleClaim(r, v)} /></div>}</td><td className="small text-muted">{r.repairType || "-"}</td><td className="text-end">
                           {readOnly ? (r.qty || 1) : (
                             <FormControl size="sm" type="number" min="1" step="1" className="text-end vj-qty" aria-label="Quantity" value={qtyLive[r.id] ?? (r.qty || 1)}
                               onChange={(e) => setQtyLive((m) => ({ ...m, [r.id]: e.target.value }))} onBlur={() => commitQty(r)} onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()} />
                           )}
                         </td>
-                        <td className="text-end">{claimed(r) ? <span className="text-muted text-decoration-line-through">{money(adjUnit(r.unitPrice ?? r.amount))}</span> : money(adjUnit(r.unitPrice ?? r.amount))}{pct > 0 && showAdj && !claimed(r) && (<>
+                        <td className="text-end">{claimed(r) ? <span className="text-muted text-decoration-line-through">{money(adjUnit(r.unitPrice ?? r.amount, r.markupPercent))}</span> : money(adjUnit(r.unitPrice ?? r.amount, r.markupPercent))}{!claimed(r) && (!readOnly || r.markupPercent != null) && (
+                          <div className="vj-line-pct"><FormSelect size="sm" aria-label="Price adjustment of this item" disabled={readOnly} value={r.markupPercent != null ? String(Number(r.markupPercent)) : "same"} onChange={(e) => changeLinePct(r, e.target.value)}>
+                            <option value="same">Job % ({pct === 0 ? "None" : `+${pct}%`})</option>{[...new Set([...(data?.markupOptions || [0, 2, 5, 8, 10, 12]), ...(r.markupPercent != null ? [Number(r.markupPercent)] : [])])].sort((a, b) => a - b).map((p) => <option key={p} value={String(p)}>{p === 0 ? "None" : `+${p}%`}</option>)}
+                          </FormSelect></div>)}{linePct(r) > 0 && showAdj && !claimed(r) && (<>
                           <div className="small text-muted fw-normal text-nowrap">Actual: {money(r.unitPrice ?? r.amount)}</div>
-                          <div className="small text-success fw-normal text-nowrap">+{money(adjUnit(r.unitPrice ?? r.amount) - Number(r.unitPrice ?? r.amount))} ({pct}%)</div>
+                          <div className="small text-success fw-normal text-nowrap">+{money(adjUnit(r.unitPrice ?? r.amount, r.markupPercent) - Number(r.unitPrice ?? r.amount))} ({linePct(r)}%)</div>
                         </>)}</td>
                         <td className="text-end fw-semibold">
-                          {(() => { const q = Number(qtyLive[r.id] > 0 ? qtyLive[r.id] : (r.qty || 1)); const b = Number(r.unitPrice ?? r.amount); if (claimed(r)) return <Badge bg="success">Warranty claim</Badge>; return (<>{money(q * adjUnit(b))}{pct > 0 && showAdj && <div className="small text-success fw-normal text-nowrap">+{money(q * (adjUnit(b) - b))} increase</div>}</>); })()}
+                          {(() => { const q = Number(qtyLive[r.id] > 0 ? qtyLive[r.id] : (r.qty || 1)); const b = Number(r.unitPrice ?? r.amount); if (claimed(r)) return <Badge bg="success">Warranty claim</Badge>; return (<>{money(q * adjUnit(b, r.markupPercent))}{linePct(r) > 0 && showAdj && <div className="small text-success fw-normal text-nowrap">+{money(q * (adjUnit(b, r.markupPercent) - b))} increase</div>}</>); })()}
                         </td>
                         <td className="text-nowrap text-end">
                           {!readOnly && (<>
@@ -1071,15 +1109,30 @@ export default function VehicleJobInspectionModal({ jobId, onHide, onSaved }) {
                 )}
               </Table>
               {!readOnly && (
-                <Row className="g-2 align-items-center">
-                  <Col md={4}><FormControl size="sm" autoComplete="off" maxLength={300} placeholder="Repair item" value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} /></Col>
-                  <Col md={2}><FormSelect size="sm" value={form.repairType} onChange={(e) => setForm({ ...form, repairType: e.target.value })}><option value="">Type (optional)</option>{typeOptions.map((t) => <option key={t} value={t}>{t}</option>)}</FormSelect></Col>
-                  <Col xs={4} md={1}><FormControl size="sm" type="number" min="1" step="1" placeholder="Qty" title="Quantity" value={form.qty} onChange={(e) => setForm({ ...form, qty: e.target.value })} /></Col>
-                  <Col xs={8} md={2}><FormControl size="sm" type="number" min="0" step="0.01" placeholder="Unit price" value={form.amount} onChange={(e) => setForm({ ...form, amount: e.target.value })} /></Col>
-                  <Col md={2} className="d-grid"><Button size="sm" variant="primary" disabled={addingItem} onClick={add}><Icon icon="mdi:plus" width="16" height="16" /> Add</Button></Col>
-                </Row>
+                <div className="border rounded-3 p-2 bg-body-tertiary">
+                  <div className="small fw-semibold mb-2"><Icon icon="mdi:plus-circle-outline" width="16" height="16" className="me-1" />Add a new repair item</div>
+                  <Row className="g-2 align-items-end">
+                    <Col xs={12} md={4}>
+                      <Form.Label htmlFor="ri-desc" className="small fw-semibold mb-1">Repair item <span className="text-danger">*</span></Form.Label>
+                      <FormControl id="ri-desc" size="sm" autoComplete="off" maxLength={300} placeholder="e.g. Front brake pad replacement" value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} />
+                    </Col>
+                    <Col xs={12} md={3}>
+                      <Form.Label htmlFor="ri-type" className="small fw-semibold mb-1">Repair type <span className="text-muted fw-normal">(optional)</span></Form.Label>
+                      <FormSelect id="ri-type" size="sm" value={form.repairType} onChange={(e) => setForm({ ...form, repairType: e.target.value })}><option value="">No type</option>{typeOptions.map((t) => <option key={t} value={t}>{t}</option>)}</FormSelect>
+                    </Col>
+                    <Col xs={4} md={1}>
+                      <Form.Label htmlFor="ri-qty" className="small fw-semibold mb-1">Qty</Form.Label>
+                      <FormControl id="ri-qty" size="sm" type="number" min="1" step="1" placeholder="1" title="Quantity" value={form.qty} onChange={(e) => setForm({ ...form, qty: e.target.value })} />
+                    </Col>
+                    <Col xs={8} md={2}>
+                      <Form.Label htmlFor="ri-price" className="small fw-semibold mb-1">Unit price (LKR)</Form.Label>
+                      <FormControl id="ri-price" size="sm" type="number" min="0" step="0.01" placeholder="0.00" value={form.amount} onChange={(e) => setForm({ ...form, amount: e.target.value })} />
+                    </Col>
+                    <Col xs={12} md={2} className="d-grid"><Button size="sm" variant="primary" disabled={addingItem} onClick={add}><Icon icon="mdi:plus" width="16" height="16" /> Add item</Button></Col>
+                  </Row>
+                </div>
               )}
-              <PriceAdjust title="Price adjustment · Repair" sub="Added to the unit price of every repair item above. Spare parts have their own adjustment."
+              <PriceAdjust title="Price adjustment · Repair" sub="Added to the unit price of every repair item above (you can also set a different % on each item). Spare parts have their own adjustment."
                 value={String(pct)} options={pctOptions.map((p) => ({ value: String(p), label: p === 0 ? "None" : `+${p}%` }))} onChange={(v) => changeMarkup(Number(v))}
                 disabled={readOnly || savingMarkup} busy={savingMarkup} base={repairBase} final={repairGross} pctNow={pct} showAdj={showAdj} onShowAdj={setShowAdj} switchId="pa-show-repair" empty={active.length === 0} />
               {old.length > 0 && (

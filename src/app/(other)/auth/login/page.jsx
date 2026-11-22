@@ -51,7 +51,7 @@ const Brand = () => (
         style={{ width: "100%", height: "100%", objectFit: "contain" }} />
     </div>
     <div className="kz-wordmark">
-      <span className="w1">KARUNARATHNE</span>
+      <span className="w1">KARUNARATHNE MOTORS</span>
       <span className="w2">AUTO ZONE</span>
     </div>
     <div className="kz-tagline">
@@ -119,7 +119,7 @@ const Login = () => {
           </div>
         </div>
 
-        <p className="kz-copy"> Copyright © 2026 by KARUNARATHNE AUTO ZONE</p>
+        <p className="kz-copy"> Copyright © 2026 by KM AutoZone</p>
       </main>
     </div>
   );

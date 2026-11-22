@@ -26,20 +26,33 @@ const STATUS = { OPEN: ["warning", "Open"], APPROVED: ["success", "Approved"], P
 const STEPS = [["findings", "New findings", "mdi:magnify-scan"], ["parts", "Spare parts", "mdi:cog-outline"], ["estimate", "Estimate", "mdi:calculator-variant-outline"], ["approval", "Customer approval", "mdi:account-check-outline"]];
 const fail = (ex, fb) => Swal.fire({ title: "Failed", text: ex?.data?.message || ex?.message || fb, icon: "error" });
 
+// small selector of the price adjustment of ONE line: "same" = follows the adjustment of this scope
+function LinePct({ value, base, options, disabled, label, onChange }) {
+  const cur = value === null || value === undefined || value === "" ? null : Number(value);
+  const list = [...new Set([...(options || [0, 2, 5, 8, 10, 12]), ...(cur !== null ? [cur] : [])])].sort((a, b) => a - b);
+  return (
+    <select className="form-select form-select-sm ms-auto mt-1" style={{ fontSize: ".72rem", padding: "1px 22px 1px 6px", minHeight: 26, width: "auto", maxWidth: 140 }} aria-label={label} disabled={disabled}
+      value={cur !== null ? String(cur) : "same"} onChange={(e) => onChange(e.target.value === "same" ? null : Number(e.target.value))}>
+      <option value="same">Scope % ({Number(base) === 0 ? "None" : `+${Number(base)}%`})</option>
+      {list.map((x) => <option key={x} value={String(x)}>{x === 0 ? "None" : `+${x}%`}</option>)}
+    </select>
+  );
+}
+
 // amounts as typed numbers; same totals rule as the server
 // the price adjustment (%) is added to the unit price of every line: customer unit price = unit price + %
 const adjU = (pct, u) => Math.round((Number(u) || 0) * (100 + (Number(pct) || 0))) / 100;
 function calcTotals(f, pct, spct = pct) {
-  const A = (u) => adjU(pct, u);          // repair lines
-  const AS = (u) => adjU(spct, u);        // spare parts + third-party items (own price adjustment)
+  const A = (u, own) => adjU(own ?? pct, u);          // repair lines
+  const AS = (u, own) => adjU(own ?? spct, u);        // spare parts + third-party items (own price adjustment)
   // "Agreed scope only" applies to the repair (labour) lines; the spare parts are always part of the estimate (unless the customer brings them)
   const agreed = (x) => f.decision !== "REJECTED" && (f.decision !== "PARTIAL" || f.agreedScope.includes(x.id));
   const agreedPart = () => f.decision !== "REJECTED";
-  const own = (x) => f.partsBy === "CLIENT" && f.clientParts.includes(x.id);
-  const labour = f.incLabour === false ? 0 : f.labour.filter(agreed).reduce((s, x) => s + (x.qty || 1) * A(x.amount), 0);
-  const partsT = f.incParts === false ? 0 : f.parts.filter((x) => agreedPart() && !own(x)).reduce((s, x) => s + x.qty * AS(x.unitPrice), 0);
+  const own = (x) => f.partsBy === "CLIENT" && (f.clientParts.includes(x.id) || (f.unusedParts || []).includes(x.id));   // brought by the customer, or marked "Not used": not charged
+  const labour = f.incLabour === false ? 0 : f.labour.filter(agreed).reduce((s, x) => s + (x.qty || 1) * A(x.amount, x.markupPercent), 0);
+  const partsT = f.incParts === false ? 0 : f.parts.filter((x) => agreedPart() && !own(x)).reduce((s, x) => s + x.qty * AS(x.unitPrice, x.markupPercent), 0);
   // third-party items: their own switch (default = follows the spare parts one); the ones the customer brings are not charged
-  const quotesT = (f.incQuotes ?? f.incParts) === false ? 0 : f.quotes.filter((x) => agreedPart() && !own(x)).reduce((s, x) => s + (x.qty || 1) * AS(x.price), 0);
+  const quotesT = (f.incQuotes ?? f.incParts) === false ? 0 : f.quotes.filter((x) => agreedPart() && !own(x)).reduce((s, x) => s + (x.qty || 1) * AS(x.price, x.markupPercent), 0);
   const spare = partsT + quotesT;
   const r2 = (n) => Math.round(n * 100) / 100;
   return { labour: r2(labour), spare: r2(spare), total: r2(labour + spare), parts: r2(partsT), quotes: r2(quotesT) };
@@ -54,24 +67,20 @@ const timeText = (f) => {
   return [d > 0 ? `${d} Day${d === 1 ? "" : "s"}` : "", h > 0 ? `${h} Hrs` : "", m > 0 ? `${m} Min` : ""].filter(Boolean).join(" ");
 };
 
-// Time picker: big - / + buttons around the number, plus one-tap quick values
-function TimeStepper({ label, unit, icon, value, onChange, step, quick, disabled }) {
+// Time picker: label, then a pill with - [number unit] +
+function TimeStepper({ label, unit, icon, value, onChange, step, disabled }) {
   const n = value === "" || value === null || value === undefined ? 0 : Number(value) || 0;
   const setN = (v) => { const x = Math.max(0, Math.round(v * 10) / 10); onChange(x === 0 ? "" : String(x)); };
   return (
-    <div className="ts-box">
-      <div className="ts-label"><Icon icon={icon} width="18" height="18" /> {label}</div>
-      <div className="ts-row">
-        <button type="button" className="ts-btn" disabled={disabled || n <= 0} onClick={() => setN(n - step)} aria-label={`Decrease ${label}`}><Icon icon="mdi:minus" width="24" height="24" /></button>
-        <div className="ts-val">
-          <input type="number" inputMode="decimal" min="0" step={step} disabled={disabled} placeholder="0" value={value} onChange={(e) => onChange(e.target.value)} />
+    <div className="et-unit">
+      <div className="et-ulabel"><Icon icon={icon} width="16" height="16" /> {label}</div>
+      <div className="et-pill">
+        <button type="button" className="et-btn" disabled={disabled || n <= 0} onClick={() => setN(n - step)} aria-label={`Decrease ${label}`}><Icon icon="mdi:minus" width="20" height="20" /></button>
+        <div className="et-val">
+          <input type="number" inputMode="decimal" min="0" step={step} disabled={disabled} placeholder="0" aria-label={label} value={value} onChange={(e) => onChange(e.target.value)} />
           <span>{unit}</span>
         </div>
-        <button type="button" className="ts-btn" disabled={disabled} onClick={() => setN(n + step)} aria-label={`Increase ${label}`}><Icon icon="mdi:plus" width="24" height="24" /></button>
-      </div>
-      <div className="ts-chips">
-        {quick.map((q) => <button key={q} type="button" disabled={disabled} className={`ts-chip ${n === q ? "on" : ""}`} onClick={() => setN(q)}>{q}</button>)}
-        <button type="button" disabled={disabled || n === 0} className="ts-chip clr" onClick={() => onChange("")}>Clear</button>
+        <button type="button" className="et-btn" disabled={disabled} onClick={() => setN(n + step)} aria-label={`Increase ${label}`}><Icon icon="mdi:plus" width="20" height="20" /></button>
       </div>
     </div>
   );
@@ -295,6 +304,33 @@ export default function ExtraJobScopeModal({ jobId, onHide }) {
         .xs-draft{display:flex;flex-wrap:wrap;gap:12px;align-items:flex-end;padding:12px;border:1.5px dashed #d8dde3;border-radius:14px;background:#fafbfc;margin-bottom:10px}
         .xs-draft-n{width:28px;height:28px;border-radius:50%;background:#8f0b0b;color:#fff;font-weight:700;display:inline-flex;align-items:center;justify-content:center;align-self:center}
         .xs-ph{width:72px;height:72px;border-radius:12px;border:2px dashed #c4c9d0;display:flex;align-items:center;justify-content:center}
+        .et { border: 1px solid #e5e7eb; border-radius: 16px; background: #fff; overflow: hidden; }
+        .et-top { display: flex; align-items: center; gap: 14px; padding: 14px 18px; background: #111; color: #fff; box-shadow: inset 4px 0 0 #c8102e; }
+        .et-top .ic { width: 40px; height: 40px; border-radius: 12px; background: rgba(255,255,255,.1); display: grid; place-items: center; flex: none; }
+        .et-top .tx { flex: 1; min-width: 0; }
+        .et-top small { display: block; color: rgba(255,255,255,.62); font-size: .7rem; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; }
+        .et-top b { display: block; font-size: 1.55rem; line-height: 1.15; font-weight: 800; letter-spacing: -.01em; overflow-wrap: anywhere; }
+        .et-top b.empty { color: rgba(255,255,255,.45); font-size: 1.15rem; font-weight: 600; }
+        .et-clear { flex: none; min-height: 36px; padding: 0 12px; border-radius: 10px; border: 1px solid rgba(255,255,255,.28); background: transparent; color: #fff; font-weight: 600; font-size: .82rem; }
+        .et-clear:hover:not(:disabled) { background: rgba(255,255,255,.12); } .et-clear:disabled { opacity: .35; }
+        .et-main { padding: 16px 18px 18px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
+        .et-sec { font-size: .72rem; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: #6b7280; margin-bottom: 8px; }
+        .et-presets { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 4px; scrollbar-width: thin; }
+        .et-preset { flex: none; min-height: 40px; padding: 0 16px; border-radius: 999px; border: 1px solid #d1d5db; background: #fff; color: #111827; font-weight: 600; font-size: .88rem; white-space: nowrap; }
+        .et-preset:hover { border-color: #111827; } .et-preset.on { background: #111827; border-color: #111827; color: #fff; }
+        .et-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+        .et-unit { min-width: 0; }
+        .et-ulabel { display: flex; align-items: center; gap: 6px; font-size: .78rem; font-weight: 600; color: #374151; margin-bottom: 6px; } .et-ulabel svg { color: #6b7280; }
+        .et-pill { display: flex; align-items: center; border: 1px solid #d1d5db; border-radius: 12px; background: #fff; padding: 3px; gap: 2px; }
+        .et-pill:focus-within { border-color: #111827; box-shadow: 0 0 0 3px rgba(17,24,39,.12); }
+        .et-btn { width: 44px; height: 52px; flex: none; border: 0; border-radius: 9px; background: #f3f4f6; color: #111827; display: grid; place-items: center; }
+        .et-btn:hover:not(:disabled) { background: #111827; color: #fff; } .et-btn:active:not(:disabled) { transform: scale(.95); } .et-btn:disabled { opacity: .35; }
+        .et-val { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; line-height: 1.1; padding: 2px 0; }
+        .et-val input { width: 100%; min-width: 0; border: 0; outline: 0; background: transparent; text-align: center; font-size: 1.45rem; font-weight: 800; color: #111827; padding: 0; -moz-appearance: textfield; }
+        .et-val input::placeholder { color: #cbd5e1; }
+        .et-val input::-webkit-outer-spin-button, .et-val input::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+        .et-val span { font-size: .66rem; font-weight: 700; color: #6b7280; text-transform: uppercase; letter-spacing: .06em; }
+            @media (max-width: 575px) { .et-top { padding: 12px 14px; } .et-top b { font-size: 1.35rem; } .et-main { padding: 14px; } .et-grid { grid-template-columns: minmax(0, 1fr); } .et-btn { width: 48px; height: 54px; } }
         .ts-box { background: #fafafa; border: 1.5px solid #e3e3e6; border-radius: 14px; padding: 12px 14px; height: 100%; }
         .ts-label { font-weight: 700; color: #111; display: flex; align-items: center; gap: 6px; margin-bottom: 8px; }
         .ts-label svg { color: #c8102e; }
@@ -385,10 +421,10 @@ function ScopeEditor({ job, scope, onBack }) {
   const hasItems = f.parts.length + f.quotes.length > 0;
   const needsUpload = hasItems && itemsKey(f) !== upSnap;
   const pct = Number(f.markupPercent ?? job.markupPercent) || 0;   // price adjustment: the one chosen in the Vehicle Job Inspection unless changed here
-  const A = (u) => adjU(pct, u);                                   // customer unit price (repair)
+  const A = (u, own) => adjU(own ?? pct, u);                                   // customer unit price (repair)
   // spare parts + third-party items: own % of this scope, else the repair % chosen here, else the job's spare adjustment
   const spct = Number(f.sparePercent ?? (f.markupPercent != null ? f.markupPercent : (job.sparePercent ?? job.markupPercent))) || 0;
-  const AS = (u) => adjU(spct, u);
+  const AS = (u, own) => adjU(own ?? spct, u);
   const [viewDoc, setViewDoc] = useState(false);              // estimate preview window
   const [showAdj, setShowAdj] = useState(false);              // "Show price breakdown"
   // The estimate (sent to the customer to get the confirmation) always shows the full price, even when the customer did not approve.
@@ -472,8 +508,10 @@ function ScopeEditor({ job, scope, onBack }) {
     set({ quotes: [...f.quotes, { id: nid("q"), description: d.description.trim(), photoUrl: d.photoUrl, qty: Math.max(1, parseInt(d.qty, 10) || 1), price: 0 }] });
     setDrafts((x) => { const r = x.filter((y) => y.key !== key); return r.length ? r : [blankDraft()]; });
   };
+  const pctOpts = scopesData?.options?.markups;
+  const anyAdj = pct > 0 || spct > 0 || f.labour.some((x) => (x.markupPercent ?? pct) > 0) || f.parts.some((x) => (x.markupPercent ?? spct) > 0) || f.quotes.some((x) => (x.markupPercent ?? spct) > 0);   // also when only individual lines carry an adjustment
   const upd = (key, id, p) => set({ [key]: f[key].map((x) => (x.id === id ? { ...x, ...p } : x)) });
-  const del = (key, id) => set({ [key]: f[key].filter((x) => x.id !== id), agreedScope: f.agreedScope.filter((x) => x !== id), clientParts: f.clientParts.filter((x) => x !== id) });
+  const del = (key, id) => set({ [key]: f[key].filter((x) => x.id !== id), agreedScope: f.agreedScope.filter((x) => x !== id), clientParts: f.clientParts.filter((x) => x !== id), unusedParts: (f.unusedParts || []).filter((x) => x !== id) });
   // Select type of repair (all departments): the ticked child types become labour lines
   const { data: tree = [] } = useGetExtraRepairTreeQuery(job.id);
   const [openGroups, setOpenGroups] = useState({});
@@ -493,6 +531,22 @@ function ScopeEditor({ job, scope, onBack }) {
     .reduce((m, g) => { const k = g.department || "Other"; (m[k] = m[k] || { current: Boolean(g.isCurrent), list: [] }).list.push(g); return m; }, {});
   const depts = Object.entries(addable).sort((a, b) => Number(b[1].current) - Number(a[1].current));
   const deptName = addDept && addable[addDept] ? addDept : depts[0]?.[0];
+  // search box: type part of a repair type / item name (all departments) and pick it; its type is added automatically
+  const [typeQ, setTypeQ] = useState("");
+  const tq = typeQ.trim().toLowerCase();
+  const hits = !tq ? [] : tree.flatMap((g) => {
+    const pm = String(g.parent || "").toLowerCase().includes(tq);
+    const out = pm ? [{ kind: "type", g }] : [];
+    g.children.forEach((c) => { if (pm || String(c.name || c.label || "").toLowerCase().includes(tq)) out.push({ kind: "child", g, c }); });
+    return out;
+  }).slice(0, 20);
+  const pickHit = (h) => {
+    const have = f.repairParents.some((x) => x.parent === h.g.parent && x.department === h.g.department);
+    const repairParents = have ? f.repairParents : [...f.repairParents, { parent: h.g.parent, department: h.g.department }];
+    if (h.kind === "type") { if (!have) set({ repairParents }); }
+    else if (!isOn(h.c)) set({ repairParents, labour: [...f.labour, { id: `c${h.c.id}`, childId: h.c.id, label: h.c.label, description: h.c.label, qty: 1, amount: h.c.price ?? 0 }] });
+    setTypeQ("");
+  };
   const tickIn = (key, id) => set({ [key]: f[key].includes(id) ? f[key].filter((x) => x !== id) : [...f[key], id] });
 
   // ---- estimate document ----
@@ -500,10 +554,11 @@ function ScopeEditor({ job, scope, onBack }) {
     const agreed = (x) => F.decision !== "REJECTED" && (F.decision !== "PARTIAL" || F.agreedScope.includes(x.id));
     const agreedPart = () => F.decision !== "REJECTED";
     const own = (x) => F.partsBy === "CLIENT" && F.clientParts.includes(x.id);
+    const off = (x) => F.partsBy === "CLIENT" && (F.unusedParts || []).includes(x.id);   // "Not used": left out of the document
     return {
       labour: sel.labour ? F.labour.filter(agreed) : [],
-      parts: sel.parts ? F.parts.filter((x) => agreedPart() && !own(x)) : [],
-      quotes: (sel.quotes ?? sel.parts) ? F.quotes.filter((x) => agreedPart() && !own(x)) : [],
+      parts: sel.parts ? F.parts.filter((x) => agreedPart() && !own(x) && !off(x)) : [],
+      quotes: (sel.quotes ?? sel.parts) ? F.quotes.filter((x) => agreedPart() && !own(x) && !off(x)) : [],
       ownParts: [...(sel.parts ? F.parts.filter((x) => agreedPart() && own(x)) : []), ...((sel.quotes ?? sel.parts) ? F.quotes.filter((x) => agreedPart() && own(x)).map((x) => ({ name: x.description, qty: x.qty || 1 })) : [])],
     };
   };
@@ -520,11 +575,10 @@ function ScopeEditor({ job, scope, onBack }) {
     // company address / phone / email under the company name, and the vehicle details of the job
     const coLines = [company.address, [company.phone, company.email].filter(Boolean).join("  ·  "), company.website].filter(Boolean).map((x) => esc(x).replace(/\n/g, "<br/>")).join("<br/>");
     const vehRows = [
-      ["Vehicle no", job.regNo], ["Chassis no", job.chassisNo], ["Engine no", job.engineNo],
-      ["Year", job.yearOfManufacture], ["Colour", job.colour], ["Mileage", job.mileageKm ? `${Number(job.mileageKm).toLocaleString()} km` : ""], ["Tyre size", job.tyreSize],
+      ["Vehicle no", job.regNo], ["Mileage", job.mileageKm ? `${Number(job.mileageKm).toLocaleString()} km` : ""],   // the estimate shows only the vehicle number and the mileage
     ].filter(([, v]) => v !== null && v !== undefined && String(v).trim() !== "").map(([k, v]) => `<span>${k}</span><b>${esc(String(v))}</b>`).join("");
-    const css = `@page{size:A4;margin:14mm}:root{--brand:#8f0b0b;--gold:#a8864f;--ink:#1c1917;--muted:#78716c;--line:#e7e2dc}*{box-sizing:border-box}body{font-family:"Segoe UI",Helvetica,Arial,sans-serif;color:var(--ink);margin:0;font-size:12.5px;line-height:1.45;-webkit-print-color-adjust:exact;print-color-adjust:exact}.page{max-width:794px;margin:0 auto;padding:24px 28px}.top{display:flex;justify-content:space-between;align-items:center;padding-bottom:14px;border-bottom:3px solid var(--brand)}.top img{height:56px}.brandname{font-size:19px;font-weight:800;letter-spacing:.1em;color:var(--brand)}.t{font-size:22px;font-weight:700;letter-spacing:.2em;text-transform:uppercase;color:var(--brand);text-align:right}h2{font-size:12px;letter-spacing:.16em;text-transform:uppercase;color:var(--brand);margin:20px 0 8px}table{width:100%;border-collapse:collapse;font-size:12px}th{background:var(--brand);color:#fff;text-align:left;padding:7px 9px;font-size:10.5px;text-transform:uppercase}td{padding:7px 9px;border-bottom:1px solid var(--line)}.sum{margin:18px 0 0 auto;width:320px;border:1px solid var(--line)}.sum div{display:flex;justify-content:space-between;padding:7px 12px;border-bottom:1px solid var(--line)}.sum .g{background:var(--brand);color:#fff;font-weight:700;font-size:14px}.note{color:var(--muted);margin:6px 0}.foot{margin-top:26px;padding-top:8px;border-top:2px solid var(--gold);text-align:center;color:var(--muted);font-size:10.5px}.top{align-items:flex-start;gap:18px}.top>div:first-child{flex:1 1 auto;min-width:0}.top>.doc{flex:0 0 auto;max-width:42%;text-align:right}.top img{max-width:120px}.brandname{font-size:16px;letter-spacing:.05em;line-height:1.25;overflow-wrap:anywhere}.t{white-space:nowrap}.co{overflow-wrap:anywhere;font-size:10.5px;line-height:1.5;color:#57534e;margin-top:3px}.dm{margin-top:6px;font-size:11.5px;display:inline-grid;grid-template-columns:auto auto;gap:1px 12px;text-align:left}.dm span{color:var(--muted)}.dm b{text-align:right}.parties{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin:16px 0 6px;align-items:stretch}.box{border:1px solid var(--line);border-radius:6px;overflow:hidden}.box h3{margin:0;background:#f6f4f1;padding:6px 12px;font-size:10px;letter-spacing:.16em;text-transform:uppercase;color:var(--brand);border-bottom:1px solid var(--line)}.box .b{padding:9px 12px;font-size:12px;line-height:1.6}.vg{display:grid;grid-template-columns:auto 1fr;gap:2px 14px}.vg span{color:var(--muted)}`;
-    return `<!doctype html><html><head><meta charset="utf-8"><title>Extra Job Scope ${esc(job.jobNo)}</title><style>${css}</style></head><body><div class="page">
+    const css = `@page{size:A4;margin:14mm}:root{--brand:#8f0b0b;--gold:#a8864f;--ink:#1c1917;--muted:#78716c;--line:#e7e2dc}*{box-sizing:border-box}body{font-family:"Segoe UI",Helvetica,Arial,sans-serif;color:var(--ink);margin:0;font-size:12.5px;line-height:1.45;-webkit-print-color-adjust:exact;print-color-adjust:exact}.page{max-width:794px;margin:0 auto;padding:24px 28px}.page{display:flex;flex-direction:column;min-height:260mm}.end{margin-top:auto;break-inside:avoid}@media print{.page{min-height:calc(100vh - 4mm)}}.top{display:flex;justify-content:space-between;align-items:center;padding-bottom:14px;border-bottom:3px solid var(--brand)}.top img{height:56px}.brandname{font-size:19px;font-weight:800;letter-spacing:.1em;color:var(--brand)}.t{font-size:22px;font-weight:700;letter-spacing:.2em;text-transform:uppercase;color:var(--brand);text-align:right}h2{font-size:12px;letter-spacing:.16em;text-transform:uppercase;color:var(--brand);margin:20px 0 8px}table{width:100%;border-collapse:collapse;font-size:12px}th{background:var(--brand);color:#fff;text-align:left;padding:7px 9px;font-size:10.5px;text-transform:uppercase}td{padding:7px 9px;border-bottom:1px solid var(--line)}.sum{margin:18px 0 0 auto;width:320px;border:1px solid var(--line)}.sum div{display:flex;justify-content:space-between;padding:7px 12px;border-bottom:1px solid var(--line)}.sum .g{background:var(--brand);color:#fff;font-weight:700;font-size:14px}.note{color:var(--muted);margin:6px 0}.foot{margin-top:26px;padding-top:8px;border-top:2px solid var(--gold);text-align:center;color:var(--muted);font-size:10.5px}.top{align-items:flex-start;gap:18px}.top>div:first-child{flex:1 1 auto;min-width:0}.top>.doc{flex:0 0 auto;max-width:42%;text-align:right}.top img{max-width:120px}.brandname{font-size:16px;letter-spacing:.05em;line-height:1.25;overflow-wrap:anywhere}.t{white-space:nowrap}.co{overflow-wrap:anywhere;font-size:10.5px;line-height:1.5;color:#57534e;margin-top:3px}.dm{margin-top:6px;font-size:11.5px;display:inline-grid;grid-template-columns:auto auto;gap:1px 12px;text-align:left}.dm span{color:var(--muted)}.dm b{text-align:right}.parties{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin:16px 0 6px;align-items:stretch}.box{border:1px solid var(--line);border-radius:6px;overflow:hidden}.box h3{margin:0;background:#f6f4f1;padding:6px 12px;font-size:10px;letter-spacing:.16em;text-transform:uppercase;color:var(--brand);border-bottom:1px solid var(--line)}.box .b{padding:9px 12px;font-size:12px;line-height:1.6}.vg{display:grid;grid-template-columns:auto 1fr;gap:2px 14px}.vg span{color:var(--muted)}`;
+    return `<!doctype html><html><head><meta charset="utf-8"><title>Extra Job Scope ${esc(job.jobNo)}</title><style>${css}</style><style>@page{@top-right{content:"${`Extra Job Scope ${job.jobNo}${job.regNo ? ` · ${job.regNo}` : ""}`.replace(/["\\\n\r]/g, " ")}";font:600 9px "Segoe UI",Helvetica,Arial,sans-serif;color:#78716c}@bottom-center{content:"Page " counter(page) " of " counter(pages);font:9px "Segoe UI",Helvetica,Arial,sans-serif;color:#78716c}}</style></head><body><div class="page">
 <div class="top">
   <div style="display:flex;align-items:center;gap:12px"><img src="${logo}" alt="" onerror="this.style.display='none'"/><div style="min-width:0"><div class="brandname">${esc(company.name)}</div>${coLines ? `<div class="co">${coLines}</div>` : ""}</div></div>
   <div class="doc"><div class="t">${approved ? "Approved Estimate" : "Extra Estimate"}</div>
@@ -538,11 +592,11 @@ function ScopeEditor({ job, scope, onBack }) {
 ${showTime ? `<p class="note">Estimated time of repair: <b>${esc(timeText(f) || "-")}</b></p>` : ""}
 ${f.rootCauses.length ? `<p class="note"><b>Findings:</b> ${f.rootCauses.map(esc).join("; ")}</p>` : ""}
 ${items.ownParts.length ? `<p class="note"><b>Spare parts provided by the customer (not charged):</b> ${items.ownParts.map((p) => `${esc(p.name)} × ${p.qty}`).join("; ")}</p>` : ""}
-${items.parts.length || items.quotes.length ? `<h2>Spare parts</h2><table><thead><tr><th>Item</th><th>Brand</th><th ${R}>Qty</th><th ${R}>Unit price</th><th ${R}>Total</th></tr></thead><tbody>${rows(items.parts, (p) => `<tr><td><b>${esc(p.name)}</b></td><td>${esc(p.brand || "-")}</td><td ${R}>${p.qty}</td><td ${R}>${money(AS(p.unitPrice))}</td><td ${R}><b>${money(p.qty * AS(p.unitPrice))}</b></td></tr>`)}${rows(items.quotes, (q) => `<tr><td><b>${esc(q.description)}</b> (third party)</td><td>-</td><td ${R}>${q.qty || 1}</td><td ${R}>${money(AS(q.price))}</td><td ${R}><b>${money((q.qty || 1) * AS(q.price))}</b></td></tr>`)}</tbody></table>` : ""}
-${items.labour.length ? `<h2>Labour</h2><table><thead><tr><th>Work</th><th ${R}>Qty</th><th ${R}>Unit price</th><th ${R}>Amount</th></tr></thead><tbody>${rows(items.labour, (l) => `<tr><td>${esc(childOf(l.description))}</td><td ${R}>${l.qty || 1}</td><td ${R}>${money(A(l.amount))}</td><td ${R}><b>${money((l.qty || 1) * A(l.amount))}</b></td></tr>`)}</tbody></table>` : ""}
+${items.parts.length || items.quotes.length ? `<h2>Spare parts</h2><table><thead><tr><th>Item</th><th>Brand</th><th ${R}>Qty</th><th ${R}>Unit price</th><th ${R}>Total</th></tr></thead><tbody>${rows(items.parts, (p) => `<tr><td><b>${esc(p.name)}</b></td><td>${esc(p.brand || "-")}</td><td ${R}>${p.qty}</td><td ${R}>${money(AS(p.unitPrice, p.markupPercent))}</td><td ${R}><b>${money(p.qty * AS(p.unitPrice, p.markupPercent))}</b></td></tr>`)}${rows(items.quotes, (q) => `<tr><td><b>${esc(q.description)}</b> (third party)</td><td>-</td><td ${R}>${q.qty || 1}</td><td ${R}>${money(AS(q.price, q.markupPercent))}</td><td ${R}><b>${money((q.qty || 1) * AS(q.price, q.markupPercent))}</b></td></tr>`)}</tbody></table>` : ""}
+${items.labour.length ? `<h2>Labour</h2><table><thead><tr><th>Work</th><th ${R}>Qty</th><th ${R}>Unit price</th><th ${R}>Amount</th></tr></thead><tbody>${rows(items.labour, (l) => `<tr><td>${esc(childOf(l.description))}</td><td ${R}>${l.qty || 1}</td><td ${R}>${money(A(l.amount, l.markupPercent))}</td><td ${R}><b>${money((l.qty || 1) * A(l.amount, l.markupPercent))}</b></td></tr>`)}</tbody></table>` : ""}
 <div class="sum"><div><span>Spare parts</span><b>${money(t.spare)}</b></div><div><span>Labour</span><b>${money(t.labour)}</b></div><div class="g"><span>${approved ? "Approved total" : "Estimated total"}</span><span>${money(t.total)}</span></div></div>
 ${termsHtml(termsData?.terms?.estimate)}
-<div class="foot">${esc(company.name)} · Thank you for choosing us</div></div></body></html>`;
+<div class="end"><div class="foot">${esc(company.name)} · Thank you for choosing us</div></div></div></body></html>`;
   };
   const canDoc = t.total > 0;
   const canAp = ap.total > 0;
@@ -560,6 +614,10 @@ ${termsHtml(termsData?.terms?.estimate)}
   const sendSms = async (approved = false) => {
     approved = approved === true;
     if (approved ? !canAp : !canDoc) return Swal.fire({ title: "Nothing to send", text: "The total is Rs. 0.00.", icon: "info" });
+    if (unpricedText) {
+      const w = await Swal.fire({ title: "Some prices are missing", text: `${unpricedText} Send the estimate anyway?`, icon: "warning", showCancelButton: true, confirmButtonText: "Send anyway", cancelButtonText: "Wait for the prices" });
+      if (!w.isConfirmed) return;
+    }
     const phone = await askPhone();
     if (phone === null) return;
     setBusy(true);
@@ -589,19 +647,26 @@ ${termsHtml(termsData?.terms?.estimate)}
     if (f.decision !== "REJECTED" && f.parts.length + f.quotes.length > 0 && !f.partsBy) return stop("Select who provides the spare parts.", "approval");
     if (f.decision !== "REJECTED" && f.partsBy === "CLIENT" && !f.clientParts.length) return stop("Tick the spare parts the customer brings.", "approval");
     if (f.decision !== "REJECTED" && needsUpload) return stop("First upload the spare parts to Inventory: press \"Upload to ERP System\" in the Spare Parts step, then complete this Extra Job Scope.", "parts");
+    if (unpricedText && f.decision !== "REJECTED") {
+      const w = await Swal.fire({ title: "Some prices are missing", text: `${unpricedText} Complete anyway?`, icon: "warning", showCancelButton: true, confirmButtonText: "Complete anyway", cancelButtonText: "Back" });
+      if (!w.isConfirmed) return;
+    }
     setConfirmOpen(true);
   };
   const confirmStart = async () => {
     try { await flush(); await complete({ jobId: job.id, scopeId: scope.id }).unwrap(); setConfirmOpen(false); onBack(); } catch (ex) { setConfirmOpen(false); fail(ex, "Could not complete it."); }
   };
 
+  // third-party items we provide whose price has not been received yet: they are NOT in the estimate until Inventory enters the price
+  const unpriced = f.decision === "REJECTED" ? [] : f.quotes.filter((x) => !(f.partsBy === "CLIENT" && (f.clientParts.includes(x.id) || (f.unusedParts || []).includes(x.id))) && !(Number(x.price) > 0));
+  const unpricedText = unpriced.length ? `The price of ${unpriced.length} third-party item${unpriced.length === 1 ? "" : "s"} (${unpriced.map((x) => x.description).join(", ")}) is not received yet, so ${unpriced.length === 1 ? "it is" : "they are"} not included in this estimate.` : "";
   const dis = readOnly;
-  const labourTotal = f.labour.reduce((s, x) => s + (x.qty || 1) * A(x.amount), 0);
-  const partsTotal = f.parts.reduce((s, x) => s + x.qty * AS(x.unitPrice), 0) + f.quotes.reduce((s, x) => s + (x.qty || 1) * AS(x.price), 0);
+  const labourTotal = f.labour.reduce((s, x) => s + (x.qty || 1) * A(x.amount, x.markupPercent), 0);
+  const partsTotal = f.parts.reduce((s, x) => s + x.qty * AS(x.unitPrice, x.markupPercent), 0) + f.quotes.reduce((s, x) => s + (x.qty || 1) * AS(x.price, x.markupPercent), 0);
   const everyItem = [
-    ...f.labour.map((x) => ({ id: x.id, label: `${childOf(x.description)}${(x.qty || 1) > 1 ? ` × ${x.qty}` : ""}`, sub: "Labour", amount: (x.qty || 1) * A(x.amount) })),
-    ...f.parts.map((x) => ({ id: x.id, label: `${x.name}${x.brand ? ` (${x.brand})` : ""} × ${x.qty}`, sub: "Spare part", amount: x.qty * AS(x.unitPrice) })),
-    ...f.quotes.map((x) => ({ id: x.id, label: `${x.description}${(x.qty || 1) > 1 ? ` × ${x.qty}` : ""}`, sub: "Third party item", amount: (x.qty || 1) * AS(x.price) })),
+    ...f.labour.map((x) => ({ id: x.id, label: `${childOf(x.description)}${(x.qty || 1) > 1 ? ` × ${x.qty}` : ""}`, sub: "Labour", amount: (x.qty || 1) * A(x.amount, x.markupPercent) })),
+    ...f.parts.map((x) => ({ id: x.id, label: `${x.name}${x.brand ? ` (${x.brand})` : ""} × ${x.qty}`, sub: "Spare part", amount: x.qty * AS(x.unitPrice, x.markupPercent) })),
+    ...f.quotes.map((x) => ({ id: x.id, label: `${x.description}${(x.qty || 1) > 1 ? ` × ${x.qty}` : ""}`, sub: "Third party item", amount: (x.qty || 1) * AS(x.price, x.markupPercent) })),
   ];
 
   return (
@@ -653,24 +718,7 @@ ${termsHtml(termsData?.terms?.estimate)}
           <Section title="Update evidence (photos / videos)" icon="mdi:camera-outline" hint="Upload photos or videos of the new findings.">
             <EvidenceUpload job={job} files={f.files} disabled={dis} onAdd={(x) => setF((v) => ({ ...v, files: [...v.files, x] }))} onRemove={(id) => del("files", id)} />
           </Section>
-          <Section title="Select type of repair" icon="mdi:wrench-cog-outline" hint="Pick the department, add its repair type, then tick the child types that apply. Each one is added to the labour list with its price.">
-            <div className="xs-adj">
-              <div className="xs-adj-main">
-                <span className="xs-adj-ico"><Icon icon="mdi:percent" width="20" height="20" /></span>
-                <div style={{ flex: 1 }}>
-                  <div className="fw-semibold">Price adjustment · Repair</div>
-                  <div className="small text-muted">Added to the price of every repair item. Spare parts have their own adjustment in Spare Parts Requirement.</div>
-                </div>
-                <FormSelect aria-label="Repair price adjustment" style={{ maxWidth: 140 }} value={pct} disabled={dis} onChange={(e) => set({ markupPercent: Number(e.target.value) })}>
-                  <option value={0}>None</option>
-                  {[...new Set([...(scopesData?.options?.markups || [0, 2, 5, 8, 10, 12]), pct])].filter((x) => x > 0).sort((a, b) => a - b).map((x) => <option key={x} value={x}>+ {x}%</option>)}   {/* the list comes from Settings > Pricing */}
-                </FormSelect>
-              </div>
-              <div className={`mt-2 ${pct === 0 && spct === 0 ? "opacity-50" : ""}`}>
-                <Form.Check type="switch" id="xs-showadj" label="Show price breakdown" checked={showAdj && (pct > 0 || spct > 0)} disabled={pct === 0 && spct === 0} onChange={(e) => setShowAdj(e.target.checked)} />
-                <div className="small text-muted">{pct === 0 && spct === 0 ? "Choose a percentage first." : "Shows the actual price and the increase under each price."}</div>
-              </div>
-            </div>
+          <Section title="Select type of repair" icon="mdi:wrench-cog-outline" hint="Search a repair item by name, or pick the department, add its repair type, then tick the child types that apply. Each one is added to the labour list with its price.">
             {f.repairParents.map((rp) => {
               const g = tree.find((x) => x.parent === rp.parent && x.department === rp.department);
               if (!g) return null;
@@ -717,6 +765,31 @@ ${termsHtml(termsData?.terms?.estimate)}
                 </div>
               );
             })}
+            {!dis && (
+              <div className="mt-2 position-relative">
+                <Form.Label htmlFor="xs-type-search" className="small fw-semibold mb-1">Search repair type / item <span className="text-muted fw-normal">(all departments)</span></Form.Label>
+                <FormControl id="xs-type-search" autoComplete="off" placeholder="Type to search, e.g. brake, oil, wiring..." value={typeQ} onChange={(e) => setTypeQ(e.target.value)} onKeyDown={(e) => { if (e.key === "Escape") setTypeQ(""); if (e.key === "Enter" && hits.length) { e.preventDefault(); pickHit(hits[0]); } }} />
+                {tq && (
+                  <div className="border rounded bg-white shadow-sm mt-1" style={{ maxHeight: 260, overflowY: "auto" }} role="listbox">
+                    {hits.length === 0 && <div className="small text-muted p-2">No repair type or item matches "{typeQ}".</div>}
+                    {hits.map((h) => {
+                      const on = h.kind === "child" ? isOn(h.c) : f.repairParents.some((x) => x.parent === h.g.parent && x.department === h.g.department);
+                      return (
+                        <button key={`${h.g.department}|${h.g.parent}|${h.c?.id ?? "t"}`} type="button" role="option" aria-selected={on} disabled={on} className="d-flex align-items-center gap-2 w-100 text-start border-0 border-bottom bg-white px-2 py-2" style={{ minHeight: 44 }} onClick={() => pickHit(h)}>
+                          <Icon icon={on ? "mdi:check-circle" : h.kind === "type" ? "mdi:folder-plus-outline" : "mdi:plus-circle-outline"} width="18" height="18" className={on ? "text-success" : ""} />
+                          <span style={{ flex: 1, minWidth: 0 }}>
+                            <span className="fw-semibold">{h.kind === "type" ? h.g.parent : (h.c.name || h.c.label)}</span>
+                            <span className="d-block small text-muted">{h.kind === "type" ? "Repair type" : h.g.parent} · {h.g.department}</span>
+                          </span>
+                          {h.kind === "child" && h.c.price != null && <b className="small">{money(h.c.price)}</b>}
+                          {on && <Badge bg="success">Added</Badge>}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            )}
             {!dis && depts.length > 0 && (
               <div className="row g-2 mt-1">
                 <div className="col-12 col-md-5">
@@ -747,10 +820,11 @@ ${termsHtml(termsData?.terms?.estimate)}
                           <td className="text-secondary small">{l.description}</td>
                           <td className="text-end"><FormControl type="number" min="1" style={{ minHeight: 36, padding: "4px 8px", textAlign: "right" }} value={l.qty || 1} disabled={dis} onChange={(e) => upd("labour", l.id, { qty: Math.max(1, parseInt(e.target.value, 10) || 1) })} /></td>
                           <td className="text-end text-nowrap">
-                            <div className="fw-semibold">{money(A(l.amount))}</div>
-                            {pct > 0 && showAdj && (<><div className="small text-muted">Actual: {money(l.amount)}</div><div className="small text-success">+{money(A(l.amount) - Number(l.amount || 0))} ({pct}%)</div></>)}
+                            <div className="fw-semibold">{money(A(l.amount, l.markupPercent))}</div>
+                            {!dis && <LinePct value={l.markupPercent} base={pct} options={pctOpts} label="Price adjustment of this repair item" onChange={(v) => upd("labour", l.id, { markupPercent: v })} />}
+                            {(l.markupPercent ?? pct) > 0 && showAdj && (<><div className="small text-muted">Actual: {money(l.amount)}</div><div className="small text-success">+{money(A(l.amount, l.markupPercent) - Number(l.amount || 0))} ({l.markupPercent ?? pct}%)</div></>)}
                           </td>
-                          <td className="text-end text-nowrap"><b>{money((l.qty || 1) * A(l.amount))}</b>{pct > 0 && showAdj && <div className="small text-success">+{money((l.qty || 1) * (A(l.amount) - Number(l.amount || 0)))} increase</div>}</td>
+                          <td className="text-end text-nowrap"><b>{money((l.qty || 1) * A(l.amount, l.markupPercent))}</b>{(l.markupPercent ?? pct) > 0 && showAdj && <div className="small text-success">+{money((l.qty || 1) * (A(l.amount, l.markupPercent) - Number(l.amount || 0)))} increase</div>}</td>
                           <td className="text-end">{!dis && <Button size="sm" variant="outline-danger" onClick={() => del("labour", l.id)} aria-label="Remove"><Icon icon="mdi:close" /></Button>}</td>
                         </tr>
                       ))}
@@ -760,6 +834,23 @@ ${termsHtml(termsData?.terms?.estimate)}
                 </div>
               </div>
             )}
+            <div className="xs-adj mt-3">
+              <div className="xs-adj-main">
+                <span className="xs-adj-ico"><Icon icon="mdi:percent" width="20" height="20" /></span>
+                <div style={{ flex: 1 }}>
+                  <div className="fw-semibold">Price adjustment · Repair</div>
+                  <div className="small text-muted">Added to the price of every repair item. Spare parts have their own adjustment in Spare Parts Requirement.</div>
+                </div>
+                <FormSelect aria-label="Repair price adjustment" style={{ maxWidth: 140 }} value={pct} disabled={dis} onChange={(e) => set({ markupPercent: Number(e.target.value) })}>
+                  <option value={0}>None</option>
+                  {[...new Set([...(scopesData?.options?.markups || [0, 2, 5, 8, 10, 12]), pct])].filter((x) => x > 0).sort((a, b) => a - b).map((x) => <option key={x} value={x}>+ {x}%</option>)}   {/* the list comes from Settings > Pricing */}
+                </FormSelect>
+              </div>
+              <div className={`mt-2 ${pct === 0 && spct === 0 ? "opacity-50" : ""}`}>
+                <Form.Check type="switch" id="xs-showadj" label="Show price breakdown" checked={showAdj && anyAdj} disabled={!anyAdj} onChange={(e) => setShowAdj(e.target.checked)} />
+                <div className="small text-muted">{pct === 0 && spct === 0 ? "Choose a percentage first." : "Shows the actual price and the increase under each price."}</div>
+              </div>
+            </div>
           </Section>
         </>
       )}
@@ -767,21 +858,6 @@ ${termsHtml(termsData?.terms?.estimate)}
       {(
         <>
           <Section id="parts" title="Spare Parts Requirement" icon="mdi:cog-transfer-outline" hint="Search the item master and click a part to add it. If the stock is not available, update the price manually.">
-            <div className="xs-adj mb-2">
-              <div className="xs-adj-main">
-                <span className="xs-adj-ico"><Icon icon="mdi:percent" width="20" height="20" /></span>
-                <div style={{ flex: 1 }}>
-                  <div className="fw-semibold">Price adjustment · Spare parts</div>
-                  <div className="small text-muted">Added to the price of every spare part and third-party item{f.sparePercent == null ? " (now the same as the repair adjustment)" : ""}</div>
-                </div>
-                <FormSelect aria-label="Spare parts price adjustment" style={{ maxWidth: 190 }} value={f.sparePercent == null ? "same" : String(f.sparePercent)} disabled={dis}
-                  onChange={(e) => set({ sparePercent: e.target.value === "same" ? null : Number(e.target.value) })}>
-                  <option value="same">Same as repair ({(Number(f.markupPercent ?? job.markupPercent) || 0) === 0 ? "None" : `+${Number(f.markupPercent ?? job.markupPercent)}%`})</option>
-                  <option value="0">None</option>
-                  {[...new Set([...(scopesData?.options?.markups || [0, 2, 5, 8, 10, 12]), spct])].filter((x) => x > 0).sort((a, b) => a - b).map((x) => <option key={x} value={String(x)}>+ {x}%</option>)}
-                </FormSelect>
-              </div>
-            </div>
             {!dis && (
               <div className="rounded-3 p-3 mb-3" style={{ background: "#f4f5f7", border: "1px solid #e5e7eb" }}>
                 <div className="d-flex align-items-center justify-content-between flex-wrap gap-2 mb-2">
@@ -805,7 +881,7 @@ ${termsHtml(termsData?.terms?.estimate)}
                       <td>{p.name}
                         <div>
                           <Badge bg={p.stock === "IN_STOCK" ? "success" : p.stock === "OUT_OF_STOCK" ? "danger" : "secondary"}>{p.stock === "IN_STOCK" ? "In stock" : p.stock === "OUT_OF_STOCK" ? "Out of stock" : "Not checked"}</Badge>{" "}
-                          {p.source === "MANUAL" && <Badge bg="warning" text="dark">Manual price</Badge>}
+                          {!p.partId && <Badge bg="dark">Manual entry</Badge>} {p.source === "MANUAL" && <Badge bg="warning" text="dark">Manual price</Badge>}
                         </div>
                         {p.stock === "OUT_OF_STOCK" && <div className="small text-danger">Stock not available · update the price manually</div>}
                       </td>
@@ -813,32 +889,54 @@ ${termsHtml(termsData?.terms?.estimate)}
                       <td className="small">{p.quality || "-"}</td>
                       <td><FormControl type="number" min="1" style={{ minHeight: 36, padding: "4px 8px" }} disabled={dis} value={p.qty} onChange={(e) => upd("parts", p.id, { qty: Math.max(1, parseInt(e.target.value, 10) || 1) })} /></td>
                       <td className="text-end text-nowrap">
-                        <div className="fw-semibold">{money(AS(p.unitPrice))}</div>
-                        {spct > 0 && showAdj && (<><div className="small text-muted">Actual: {money(p.unitPrice)}</div><div className="small text-success">+{money(AS(p.unitPrice) - Number(p.unitPrice || 0))} ({spct}%)</div></>)}
+                        <div className="fw-semibold">{money(AS(p.unitPrice, p.markupPercent))}</div>
+                        {!dis && <LinePct value={p.markupPercent} base={spct} options={pctOpts} label="Price adjustment of this spare part" onChange={(v) => upd("parts", p.id, { markupPercent: v })} />}
+                        {(p.markupPercent ?? spct) > 0 && showAdj && (<><div className="small text-muted">Actual: {money(p.unitPrice)}</div><div className="small text-success">+{money(AS(p.unitPrice, p.markupPercent) - Number(p.unitPrice || 0))} ({p.markupPercent ?? spct}%)</div></>)}
                       </td>
-                      <td className="text-end text-nowrap"><b>{money(p.qty * AS(p.unitPrice))}</b>{spct > 0 && showAdj && <div className="small text-success">+{money(p.qty * (AS(p.unitPrice) - Number(p.unitPrice || 0)))} increase</div>}</td>
+                      <td className="text-end text-nowrap"><b>{money(p.qty * AS(p.unitPrice, p.markupPercent))}</b>{(p.markupPercent ?? spct) > 0 && showAdj && <div className="small text-success">+{money(p.qty * (AS(p.unitPrice, p.markupPercent) - Number(p.unitPrice || 0)))} increase</div>}</td>
                       <td>{!dis && <Button size="sm" variant="outline-danger" onClick={() => del("parts", p.id)}><Icon icon="mdi:delete-outline" width="16" height="16" /></Button>}</td>
                     </tr>
                   ))}
                 </tbody>
-                {f.parts.length > 0 && <tfoot><tr><th colSpan={6} className="text-end">Total</th><th className="text-end text-nowrap">{money(f.parts.reduce((x, p) => x + p.qty * AS(p.unitPrice), 0))}</th><th /></tr></tfoot>}
+                {f.parts.length > 0 && <tfoot><tr><th colSpan={6} className="text-end">Total</th><th className="text-end text-nowrap">{money(f.parts.reduce((x, p) => x + p.qty * AS(p.unitPrice, p.markupPercent), 0))}</th><th /></tr></tfoot>}
               </Table>
+            </div>
+            <div className="xs-adj mt-3 mb-3">
+              <div className="xs-adj-main">
+                <span className="xs-adj-ico"><Icon icon="mdi:percent" width="20" height="20" /></span>
+                <div style={{ flex: 1 }}>
+                  <div className="fw-semibold">Price adjustment · Spare parts</div>
+                  <div className="small text-muted">Added to the price of every spare part and third-party item{f.sparePercent == null ? " (now the same as the repair adjustment)" : ""}</div>
+                </div>
+                <FormSelect aria-label="Spare parts price adjustment" style={{ maxWidth: 190 }} value={f.sparePercent == null ? "same" : String(f.sparePercent)} disabled={dis}
+                  onChange={(e) => set({ sparePercent: e.target.value === "same" ? null : Number(e.target.value) })}>
+                  <option value="same">Same as repair ({(Number(f.markupPercent ?? job.markupPercent) || 0) === 0 ? "None" : `+${Number(f.markupPercent ?? job.markupPercent)}%`})</option>
+                  <option value="0">None</option>
+                  {[...new Set([...(scopesData?.options?.markups || [0, 2, 5, 8, 10, 12]), spct])].filter((x) => x > 0).sort((a, b) => a - b).map((x) => <option key={x} value={String(x)}>+ {x}%</option>)}
+                </FormSelect>
+              </div>
             </div>
             {!dis && showManual && (
               <div className="border rounded p-3 bg-light">
                 <div className="small fw-semibold mb-2">Add / update manually</div>
-                <div className="row g-2">
-                  <div className="col-12 col-md-4"><FormControl autoComplete="off" placeholder="Spare part name" value={manual.name} onChange={(e) => setManual({ ...manual, name: e.target.value })} /></div>
-                  <div className="col-6 col-md-2 d-flex gap-1"><FormSelect value={manual.brand} onChange={(e) => setManual({ ...manual, brand: e.target.value })}><option value="">Brand</option>{brands.map((b) => <option key={b}>{b}</option>)}</FormSelect><Button variant="outline-secondary" title="Add a brand" onClick={() => newOption("BRAND")}>+</Button></div>
-                  <div className="col-6 col-md-2"><FormSelect value={manual.quality || qualities[0] || ""} onChange={(e) => setManual({ ...manual, quality: e.target.value })}>{qualities.map((b) => <option key={b}>{b}</option>)}</FormSelect></div>
-                  <div className="col-3 col-md-1"><FormControl type="number" min="1" placeholder="Qty" value={manual.qty} onChange={(e) => setManual({ ...manual, qty: e.target.value })} /></div>
-                  <div className="col-5 col-md-2"><FormControl type="number" min="0" step="0.01" placeholder="Price" value={manual.unitPrice} onChange={(e) => setManual({ ...manual, unitPrice: e.target.value })} /></div>
-                  <div className="col-4 col-md-1 d-grid"><Button onClick={addManual}>Add</Button></div>
+                <div className="row g-2 align-items-end">
+                  <div className="col-12 col-md-3"><Form.Label className="small fw-semibold mb-1">Spare part name <span className="text-danger">*</span></Form.Label><FormControl autoComplete="off" placeholder="e.g. Oil filter" value={manual.name} onChange={(e) => setManual({ ...manual, name: e.target.value })} /></div>
+                  <div className="col-6 col-md-2"><Form.Label className="small fw-semibold mb-1">Brand</Form.Label><div className="d-flex gap-1"><FormSelect value={manual.brand} onChange={(e) => setManual({ ...manual, brand: e.target.value })}><option value="">Select brand</option>{brands.map((b) => <option key={b}>{b}</option>)}</FormSelect><Button variant="outline-secondary" title="Add a brand" onClick={() => newOption("BRAND")}>+</Button></div></div>
+                  <div className="col-6 col-md-2"><Form.Label className="small fw-semibold mb-1">Quality</Form.Label><FormSelect value={manual.quality || qualities[0] || ""} onChange={(e) => setManual({ ...manual, quality: e.target.value })}>{qualities.map((b) => <option key={b}>{b}</option>)}</FormSelect></div>
+                  <div className="col-4 col-md-1"><Form.Label className="small fw-semibold mb-1">Qty</Form.Label><FormControl type="number" min="1" placeholder="1" value={manual.qty} onChange={(e) => setManual({ ...manual, qty: e.target.value })} /></div>
+                  <div className="col-8 col-md-2"><Form.Label className="small fw-semibold mb-1">Unit price (Rs.)</Form.Label><FormControl type="number" min="0" step="0.01" placeholder="0.00" value={manual.unitPrice} onChange={(e) => setManual({ ...manual, unitPrice: e.target.value })} /></div>
+                  <div className="col-12 col-md-2 d-grid"><Button onClick={addManual}><Icon icon="mdi:plus" width="16" height="16" /> Add item</Button></div>
                 </div>
               </div>
             )}
           </Section>
           <Section title="Third-party items" icon="mdi:storefront-outline" hint="Take a photo, describe the item and set the quantity: it is added to the list automatically. Nothing is requested until you press Upload to ERP System. The price is entered later, when the quotation comes back.">
+            {unpriced.length > 0 && (
+              <div className="alert alert-warning py-2 d-flex align-items-start gap-2" role="status">
+                <Icon icon="mdi:tag-alert-outline" width="20" height="20" className="flex-shrink-0 mt-1" />
+                <div><b>Price not received for {unpriced.length} item{unpriced.length === 1 ? "" : "s"}.</b> <span className="small d-block">{unpriced.length === 1 ? "It is" : "They are"} not in the estimate total yet. Inventory &amp; Spare Parts enters the price; send the estimate again after that.</span></div>
+              </div>
+            )}
             {f.quotes.map((q, i) => (
               <div className="xs-row" key={q.id} style={{ alignItems: "flex-end", flexWrap: "wrap" }}>
                 <span className="xs-letter">{letter(i)}.</span>
@@ -852,7 +950,7 @@ ${termsHtml(termsData?.terms?.estimate)}
                   <label className="xs-lbl">Quoted price (Rs.)</label>
                   <FormControl type="number" min="0" step="0.01" placeholder="When received" value={q.price} disabled={dis} onChange={(e) => upd("quotes", q.id, { price: e.target.value })} />
                 </div>
-                {Number(q.price) > 0 && <div className="text-end" style={{ minWidth: 120 }}><label className="xs-lbl">Total{spct > 0 ? ` (+${spct}%)` : ""}</label><div className="fw-semibold">{money((q.qty || 1) * AS(q.price))}</div></div>}
+                {Number(q.price) > 0 && <div className="text-end" style={{ minWidth: 120 }}><label className="xs-lbl">Total{(q.markupPercent ?? spct) > 0 ? ` (+${q.markupPercent ?? spct}%)` : ""}</label><div className="fw-semibold">{money((q.qty || 1) * AS(q.price, q.markupPercent))}</div>{!dis && <LinePct value={q.markupPercent} base={spct} options={pctOpts} label="Price adjustment of this third-party item" onChange={(v) => upd("quotes", q.id, { markupPercent: v })} />}</div>}
                 {!dis && <Button size="sm" variant="outline-danger" onClick={() => del("quotes", q.id)}><Icon icon="mdi:close" /></Button>}
               </div>
             ))}
@@ -910,21 +1008,39 @@ ${termsHtml(termsData?.terms?.estimate)}
       {(
         <>
           <Section id="estimate" title="Estimated Time of Repair" icon="mdi:timer-outline" hint="Including spare parts availability">
-            <div className="row g-3">
-              <div className="col-12 col-md-4">
-                <TimeStepper label="Days" unit="Days" icon="mdi:calendar-clock-outline" step={1} quick={[1, 2, 3, 5, 7, 10]} disabled={dis} value={f.estDays} onChange={(v) => set({ estDays: v })} />
-              </div>
-              <div className="col-12 col-md-4">
-                <TimeStepper label="Hours" unit="Hrs" icon="mdi:clock-outline" step={1} quick={[1, 2, 3, 4, 6, 8]} disabled={dis} value={splitHM(f.estHours)[0] || ""} onChange={(v) => set({ estHours: joinHM(Math.floor(Number(v) || 0), splitHM(f.estHours)[1]) })} />
-              </div>
-              <div className="col-12 col-md-4">
-                <TimeStepper label="Minutes" unit="Min" icon="mdi:timer-outline" step={5} quick={[10, 15, 30, 45]} disabled={dis} value={splitHM(f.estHours)[1] || ""}
-                  onChange={(v) => { let m = Math.floor(Number(v) || 0); let [h] = splitHM(f.estHours); if (m >= 60) { h += Math.floor(m / 60); m %= 60; } set({ estHours: joinHM(h, m) }); }} />
-              </div>
-            </div>
-            {(Number(f.estHours) > 0 || Number(f.estDays) > 0) && (
-              <div className="ts-total"><Icon icon="mdi:timer-sand" width="20" height="20" /> Estimated repair time: {timeText(f).replace(/ (?=\d+ (Hrs|Min))/g, " + ")}</div>
-            )}
+            {(() => {
+              const [hh, mm] = splitHM(f.estHours); const dd = Number(f.estDays) || 0;
+              const has = hh > 0 || mm > 0 || dd > 0;
+              const presets = [["30 min", 0, 0, 30], ["1 hr", 0, 1, 0], ["2 hrs", 0, 2, 0], ["Half day", 0, 4, 0], ["1 day", 1, 0, 0], ["2 days", 2, 0, 0], ["3 days", 3, 0, 0], ["1 week", 7, 0, 0]];
+              const apply = (d, h, m) => set({ estDays: d ? String(d) : "", estHours: joinHM(h, m) });
+              const parts = [dd > 0 ? [dd, dd === 1 ? "day" : "days"] : null, hh > 0 ? [hh, hh === 1 ? "hr" : "hrs"] : null, mm > 0 ? [mm, "min"] : null].filter(Boolean);
+              return (
+                <div className="et">
+                  <div className="et-top" aria-live="polite">
+                    <span className="ic"><Icon icon="mdi:timer-sand" width="22" height="22" /></span>
+                    <div className="tx"><small>Estimated repair time</small>{has ? <b>{parts.map(([n, u]) => `${n} ${u}`).join(" ")}</b> : <b className="empty">Choose a time below</b>}</div>
+                    {!dis && <button type="button" className="et-clear" disabled={!has} onClick={() => apply(0, 0, 0)}>Clear</button>}
+                  </div>
+                  <div className="et-main">
+                    {!dis && (
+                      <div>
+                        <div className="et-sec">Quick set</div>
+                        <div className="et-presets">{presets.map(([t, d, h, m]) => <button key={t} type="button" className={`et-preset ${dd === d && hh === h && mm === m ? "on" : ""}`} onClick={() => apply(d, h, m)}>{t}</button>)}</div>
+                      </div>
+                    )}
+                    <div>
+                      <div className="et-sec">{dis ? "Time" : "Custom"}</div>
+                      <div className="et-grid">
+                        <TimeStepper label="Days" unit="Days" icon="mdi:calendar-clock-outline" step={1} disabled={dis} value={f.estDays} onChange={(v) => set({ estDays: v })} />
+                        <TimeStepper label="Hours" unit="Hrs" icon="mdi:clock-outline" step={1} disabled={dis} value={splitHM(f.estHours)[0] || ""} onChange={(v) => set({ estHours: joinHM(Math.floor(Number(v) || 0), splitHM(f.estHours)[1]) })} />
+                        <TimeStepper label="Minutes" unit="Min" icon="mdi:timer-outline" step={5} disabled={dis} value={splitHM(f.estHours)[1] || ""}
+                          onChange={(v) => { let m = Math.floor(Number(v) || 0); let [h] = splitHM(f.estHours); if (m >= 60) { h += Math.floor(m / 60); m %= 60; } set({ estHours: joinHM(h, m) }); }} />
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              );
+            })()}
           </Section>
           <Section title="Extra Job Estimate" icon="mdi:calculator-variant-outline" hint="Updates live as you change the items. Calculated from what the customer agreed (see Customer confirmation).">
             <div className="xs-sum">
@@ -987,23 +1103,50 @@ ${termsHtml(termsData?.terms?.estimate)}
                   <button key={k} type="button" disabled={dis} className={`xs-choice ${f.partsBy === k ? "on" : ""}`} onClick={() => set({ partsBy: k })}><Icon icon={icon} width="18" height="18" /> {label}</button>
                 ))}
               </div>
-              {f.partsBy === "CLIENT" && (
-                <div className="mt-3">
-                  <div className="xs-hint">Tick the spare parts and third-party items the customer brings (they are not charged).</div>
-                  {f.parts.map((p) => (
-                    <label key={p.id} className={`xs-tick ${f.clientParts.includes(p.id) ? "on" : ""}`}>
-                      <Form.Check type="checkbox" disabled={dis} checked={f.clientParts.includes(p.id)} onChange={() => tickIn("clientParts", p.id)} />
-                      <span style={{ flex: 1 }}>{p.name} {p.brand} × {p.qty}</span>
-                    </label>
-                  ))}
-                  {f.quotes.map((q) => (
-                    <label key={q.id} className={`xs-tick ${f.clientParts.includes(q.id) ? "on" : ""}`}>
-                      <Form.Check type="checkbox" disabled={dis} checked={f.clientParts.includes(q.id)} onChange={() => tickIn("clientParts", q.id)} />
-                      <span style={{ flex: 1 }}>{q.description} × {q.qty || 1} <Badge bg="info" text="dark" className="ms-1">Third party</Badge></span>
-                    </label>
-                  ))}
-                </div>
-              )}
+              {f.partsBy === "CLIENT" && (() => {
+                const items = [...f.parts.map((p) => ({ id: p.id, name: p.name, sub: [p.brand, p.quality].filter(Boolean).join(" · "), qty: p.qty, third: false })), ...f.quotes.map((q) => ({ id: q.id, name: q.description, sub: "", qty: q.qty || 1, third: true, noPrice: !(Number(q.price) > 0) }))];
+                const unusedL = f.unusedParts || [];
+                const stateOf = (i) => (f.clientParts.includes(i.id) ? "CLIENT" : unusedL.includes(i.id) ? "OFF" : "US");
+                const nCus = items.filter((i) => stateOf(i) === "CLIENT").length, nOff = items.filter((i) => stateOf(i) === "OFF").length, nUs = items.length - nCus - nOff;
+                const setAll = (st) => set({ clientParts: st === "CLIENT" ? items.map((i) => i.id) : [], unusedParts: st === "OFF" ? items.map((i) => i.id) : [] });
+                const pick = (i, st) => set({
+                  clientParts: st === "CLIENT" ? [...f.clientParts.filter((x) => x !== i.id), i.id] : f.clientParts.filter((x) => x !== i.id),
+                  unusedParts: st === "OFF" ? [...unusedL.filter((x) => x !== i.id), i.id] : unusedL.filter((x) => x !== i.id),
+                });
+                const OPT = [["CLIENT", "Customer provides", "#16a34a", "#f0fdf4"], ["US", "We provide", "#111827", "#f3f4f6"], ["OFF", "Not used", "#b45309", "#fffbeb"]];
+                return (
+                  <div className="mt-3">
+                    <div className="xs-hint">For each spare part and third-party item choose: the customer provides it, we provide it, or it is not used. Only the ones we provide are charged and go to Inventory.</div>
+                    <div className="d-flex flex-wrap align-items-center gap-2 my-2" aria-live="polite">
+                      <Badge bg="success">Customer provides: {nCus}</Badge><Badge bg="dark">We provide: {nUs}</Badge><Badge bg="warning" text="dark">Not used: {nOff}</Badge>
+                      {!dis && <span className="ms-auto d-inline-flex flex-wrap gap-2 small"><span className="text-muted">Set all:</span>{OPT.map(([k, t]) => <button key={k} type="button" className="btn btn-link p-0 text-decoration-none fw-semibold small" style={{ minHeight: 0 }} onClick={() => setAll(k)}>{t}</button>)}</span>}
+                    </div>
+                    <div className="d-flex flex-column gap-2">
+                      {items.map((i) => {
+                        const st = stateOf(i), col = OPT.find((o) => o[0] === st);
+                        return (
+                          <div key={i.id} style={{ border: `1.5px solid ${col[2]}`, background: col[3], borderRadius: 12, padding: "9px 12px" }}>
+                            <div className="d-flex flex-wrap align-items-center gap-2">
+                              <span className="flex-grow-1" style={{ minWidth: 160 }}>
+                                <span className="fw-semibold" style={{ textDecoration: st === "OFF" ? "line-through" : "none" }}>{i.name}</span>
+                                <span className="d-block small text-muted">{[i.sub, `Qty ${i.qty}`].filter(Boolean).join(" · ")}{i.third ? (i.noPrice ? " · third-party item · price not received yet" : " · third-party item") : ""}</span>
+                              </span>
+                              <div role="radiogroup" aria-label={`Who provides ${i.name}`} className="d-inline-flex flex-wrap gap-1">
+                                {OPT.map(([k, t, c]) => (
+                                  <button key={k} type="button" role="radio" aria-checked={st === k} disabled={dis} onClick={() => st !== k && pick(i, k)}
+                                    style={{ minHeight: 36, padding: "0 12px", borderRadius: 999, fontWeight: 600, fontSize: ".82rem", cursor: dis ? "default" : "pointer", whiteSpace: "nowrap", border: `1.5px solid ${st === k ? c : "#d1d5db"}`, background: st === k ? c : "#fff", color: st === k ? "#fff" : "#374151" }}>
+                                    {st === k && <Icon icon="mdi:check" width="14" height="14" className="me-1" />}{t}
+                                  </button>
+                                ))}
+                              </div>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                );
+              })()}
             </Section>
           )}
           <div className="xs-total xs-big"><span>Approved total</span><span>{money(ap.total)}</span></div>

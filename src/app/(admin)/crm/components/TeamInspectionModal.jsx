@@ -18,6 +18,7 @@ export default function TeamInspectionModal({ jobId, onHide, onSaved }) {
   const [trialNeeded, setTrialNeeded] = useState(null);
   const [trialPerson, setTrialPerson] = useState("");
   const [jobCardNote, setJobCardNote] = useState("");
+  const [repaired, setRepaired] = useState([]);
   const loaded = useRef(false);
 
   useEffect(() => {
@@ -27,6 +28,7 @@ export default function TeamInspectionModal({ jobId, onHide, onSaved }) {
     setTrialNeeded(data.header.trialNeeded);
     setTrialPerson(data.header.trialPerson || "");
     setJobCardNote(data.header.jobCardNote || "");
+    setRepaired(data.header.repairChecks || []);
   }, [data]);
 
   const job = data?.job;
@@ -36,13 +38,18 @@ export default function TeamInspectionModal({ jobId, onHide, onSaved }) {
   const ticked = all.filter((x) => checks.includes(x.key)).length;
   const toggle = (k) => !locked && setChecks((c) => (c.includes(k) ? c.filter((x) => x !== k) : [...c, k]));
   const tickAll = () => !locked && setChecks(all.map((x) => x.key));
-  const payload = () => ({ jobId, checks, trialNeeded, trialPerson, jobCardNote });
+  const work = data?.work || [];
+  const workItems = work.flatMap((g) => g.items);
+  const workDone = workItems.filter((i) => repaired.includes(i.key)).length;
+  const toggleRep = (k) => !locked && setRepaired((c) => (c.includes(k) ? c.filter((x) => x !== k) : [...c, k]));
+  const payload = () => ({ jobId, checks, trialNeeded, trialPerson, jobCardNote, repairChecks: repaired });
   const fail = (ex, fb) => Swal.fire({ title: "Please check", text: ex?.data?.message || fb, icon: "error", confirmButtonColor: "#111" });
 
   const save = async () => {
     try { await saveDraft(payload()).unwrap(); Swal.fire({ title: "Saved", icon: "success", timer: 1200, showConfirmButton: false }); } catch (ex) { fail(ex, "Could not save."); }
   };
   const finish = async () => {
+    if (workDone < workItems.length) return fail(null, `Mark every approved repair as repaired first (${workItems.length - workDone} left).`);
     if (ticked < all.length) return fail(null, `Tick all the items first (${all.length - ticked} left).`);
     if (trialNeeded === null) return fail(null, "Select whether a trial is needed.");
     if (trialNeeded && !trialPerson.trim()) return fail(null, "Enter the responsible person for the trial.");
@@ -64,6 +71,38 @@ export default function TeamInspectionModal({ jobId, onHide, onSaved }) {
           <span className="ti-l">{letter(startAt + n)}.</span>
           <span style={{ flex: 1 }}>{x.label}</span>
         </label>
+      ))}
+    </div>
+  );
+
+  const workCard = () => (
+    <div className="ti-card">
+      <div className="ti-title"><Icon icon="mdi:wrench-check-outline" width="20" height="20" /> Faults &amp; approved repairs
+        {workItems.length > 0 && <span className="ms-auto small fw-semibold text-dark" style={{ letterSpacing: 0, textTransform: "none" }}>{workDone} / {workItems.length} repaired</span>}
+      </div>
+      {work.map((g) => (
+        <div key={g.key} className="tw-group">
+          <div className="tw-head">
+            <b>{g.title}</b>
+            {g.status && <span className={`tw-pill ${g.status === "PARTIAL" ? "part" : ""}`}>{g.status === "PARTIAL" ? "Partly approved" : "Approved"}</span>}
+            {g.key === "MAIN" && !g.approved && <span className="tw-pill wait">Customer approval not recorded</span>}
+          </div>
+          {(g.faults.length > 0 || g.rootCauses.length > 0) && (
+            <div className="tw-faults">
+              {g.faults.length > 0 && <div><span className="tw-k">Faults found</span><ul>{g.faults.map((f, n) => <li key={n}>{f}</li>)}</ul></div>}
+              {g.rootCauses.length > 0 && <div><span className="tw-k">Root cause</span><ul>{g.rootCauses.map((f, n) => <li key={n}>{f}</li>)}</ul></div>}
+            </div>
+          )}
+          {g.items.length === 0 ? (
+            <div className="small text-muted px-1 pb-1">{g.key === "MAIN" && !g.approved ? "Approved repairs will appear here once the customer approves the estimate." : "No approved repair lines."}</div>
+          ) : g.items.map((i) => (
+            <label key={i.key} className={`ti-row ${repaired.includes(i.key) ? "on" : ""} ${locked ? "lock" : ""}`}>
+              <Form.Check type="checkbox" disabled={locked} checked={repaired.includes(i.key)} onChange={() => toggleRep(i.key)} />
+              <span style={{ flex: 1 }}>{i.label}{i.qty > 1 && <span className="text-muted"> × {i.qty}</span>}</span>
+              <span className={`tw-state ${repaired.includes(i.key) ? "ok" : ""}`}>{repaired.includes(i.key) ? "Repaired" : "Not yet"}</span>
+            </label>
+          ))}
+        </div>
       ))}
     </div>
   );
@@ -93,6 +132,8 @@ export default function TeamInspectionModal({ jobId, onHide, onSaved }) {
           <span className="small fw-semibold">{ticked} / {all.length}</span>
           {!locked && <Button size="sm" variant="outline-dark" onClick={tickAll}>Tick all</Button>}
         </div>
+
+        {workCard()}
 
         {group("Team Inspection Sheet", "mdi:clipboard-check-outline", data.sheet)}
 
@@ -136,6 +177,16 @@ export default function TeamInspectionModal({ jobId, onHide, onSaved }) {
         .ti-row.lock { cursor: default; }
         .ti-row .form-check { margin: 0; min-height: 0; }
         .ti-l { width: 20px; color: #6b7280; font-weight: 600; }
+        .tw-group { border: 1px solid #ececef; border-radius: 12px; padding: 10px; margin-bottom: 10px; background: #fafafa; }
+        .tw-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 8px; }
+        .tw-pill { font-size: .7rem; font-weight: 700; padding: 2px 9px; border-radius: 999px; background: #dcfce7; color: #166534; }
+        .tw-pill.part { background: #fef3c7; color: #92400e; }
+        .tw-pill.wait { background: #e5e7eb; color: #4b5563; }
+        .tw-faults { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px; background: #fff; border: 1px solid #ececef; border-left: 4px solid #c8102e; border-radius: 10px; padding: 8px 12px; margin-bottom: 8px; }
+        .tw-faults ul { margin: 2px 0 0; padding-left: 18px; font-size: .9rem; }
+        .tw-k { font-size: .7rem; font-weight: 800; text-transform: uppercase; letter-spacing: .06em; color: #6b7280; }
+        .tw-state { font-size: .72rem; font-weight: 700; color: #9ca3af; white-space: nowrap; }
+        .tw-state.ok { color: #15803d; }
         .ti-choice { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 16px; border-radius: 12px; border: 1.5px solid #d6d9de; background: #fff; font-weight: 600; }
         .ti-choice.on { border-color: #16a34a; background: #f0fdf4; color: #14532d; }
         .ti-choice:disabled { opacity: .7; }

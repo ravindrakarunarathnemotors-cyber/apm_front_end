@@ -5,7 +5,7 @@ import { createPortal } from "react-dom";
 import { Badge, Button, ButtonGroup, Card, Col, Form, FormControl, InputGroup, ProgressBar, Row, Spinner, Table } from "react-bootstrap";
 import { Icon } from "@iconify/react";
 import JobStartBadge from "./JobStartBadge";
-import { useGetBayDepartmentQuery, useGetDamageReportDepartmentQuery, useGetEvidenceDepartmentQuery, useGetJobsQuery, useGetTeamDepartmentQuery } from "@/store/features/apiSlice";
+import { useGetBayDepartmentQuery, useGetDamageReportDepartmentQuery, useGetEvidenceDepartmentQuery, useGetTeamDepartmentQuery } from "@/store/features/apiSlice";
 // Same folder: the View modal (customer + vehicle + job details + timeline) and the department icons / colours.
 import JobDetailsModal from "./JobDetailsModal";
 import JobsTabs from "./JobsTabs"; // ALL / Mechanical / Wash ... tab links
@@ -38,6 +38,7 @@ import { useGetInternalCheckDepartmentQuery } from "./internalCheckApi";
 import WashDeliveryReviewModal from "./WashDeliveryReviewModal"; // Wash: Delivery Review + OTP (after the delivery arrangement)
 import { useGetWashDeliveryDepartmentQuery } from "./washDeliveryApi";
 import TeamAllocationModal from "./TeamAllocationModal"; // Stage 6: team allocation (team, bay, team leader, PPE ...)
+import { useGetDeptJobCountsQuery, useGetDeptJobsPageQuery } from "./deptJobsApi"; // Completed / Cancelled tabs: loaded page by page
 import { usePermissions } from "./permissionsApi"; // action permissions (button shown only when allowed)
 import ManageTeamsBaysModal from "./ManageTeamsBaysModal"; // create / edit teams and bays any time (not only at stage 6)
 import { getDepartmentUi } from "./departmentConfig";
@@ -281,9 +282,6 @@ export default function DepartmentDashboard({ department }) {
   const COLOR = ui.color;
 
   // Only jobs whose department is this one. Refreshes itself every minute.
-  const { data: jobs = [], isLoading, isFetching, isError, refetch, fulfilledTimeStamp } = useGetJobsQuery(department, {
-    pollingInterval: 60000,
-  });
 
   const [viewJobId, setViewJobId] = useState(null);
   const [complaintJobId, setComplaintJobId] = useState(null);
@@ -327,55 +325,40 @@ export default function DepartmentDashboard({ department }) {
   const { data: teamDept } = useGetTeamDepartmentQuery(department);
   const hasTeams = Boolean(teamDept?.hasTeamAllocation);
   const [query, setQuery] = useState("");
-  const [status, setStatus] = useState("ALL"); // ALL | IN_PROGRESS | COMPLETED
+  const [status, setStatus] = useState("IN_PROGRESS"); // IN_PROGRESS (default, all running jobs) | COMPLETED | CANCELLED | ALL (the last three page by page from the server)
+  const [page, setPage] = useState(1);
+  const [PAGE_SIZE, setPageSize] = useState(10); // rows per page (10 / 25 / 50 / 100)
+  const [dq, setDq] = useState("");
+  const [from, setFrom] = useState(""); // created from (yyyy-mm-dd)
+  const [to, setTo] = useState("");     // created to (yyyy-mm-dd)
   const [stage, setStage] = useState(""); // stage no as string
   const [appointment, setAppointment] = useState(""); // "" | ANY | TODAY | UPCOMING | PAST | NONE
   const [overdue, setOverdue] = useState(false);       // only jobs whose current stage is open too long
   const [showFilters, setShowFilters] = useState(false); // phone: appointment + status filters hide behind the Filters button
 
-  // ---- stats ----
-  const stats = useMemo(
-    () => ({
-      total: jobs.length,
-      inProgress: jobs.filter((j) => j.status === "IN_PROGRESS").length,
-      completed: jobs.filter((j) => j.status === "COMPLETED").length,
-      today: jobs.filter((j) => j.appointmentDate === todayStr()).length,
-      overdue: jobs.filter(isOverdue).length,
-    }),
-    [jobs]
+  useEffect(() => { const h = setTimeout(() => { setDq(query.trim()); setPage(1); }, 350); return () => clearTimeout(h); }, [query]);
+  useEffect(() => { setPage(1); }, [stage, appointment, overdue, status, from, to, PAGE_SIZE]);
+  const { data: counts } = useGetDeptJobCountsQuery(department, { pollingInterval: 60000 });
+  // every tab is loaded one page at a time (server side): the dashboard never downloads all the jobs
+  const { data: pageData, isLoading, isFetching, isError, refetch, fulfilledTimeStamp } = useGetDeptJobsPageQuery(
+    { department, status, page, pageSize: PAGE_SIZE, search: dq, stage, appointment, overdue, from, to },
+    { pollingInterval: 60000, refetchOnMountOrArgChange: true }
   );
+  const jobs = pageData?.rows || []; // the jobs of the current page
+  const sz = pageData?.pageSize ?? PAGE_SIZE; // the page size the SERVER used
+  const totalPages = Math.max(1, Math.ceil((pageData?.total || 0) / sz));
 
-  // ---- how many in-progress jobs are at each stage (clickable chips) ----
-  const stageChips = useMemo(() => {
-    const map = new Map();
-    jobs
-      .filter((j) => j.status === "IN_PROGRESS")
-      .forEach((j) => {
-        const cur = map.get(j.stageNo) || { name: j.stageName, count: 0 };
-        cur.count += 1;
-        map.set(j.stageNo, cur);
-      });
-    return [...map.entries()].sort((a, b) => a[0] - b[0]);
-  }, [jobs]);
+  // ---- stats ----
+  const stats = {
+    total: counts ? counts.active + counts.completed + counts.cancelled : 0,
+    inProgress: counts?.active ?? 0,
+    completed: counts?.completed ?? 0,
+    today: counts?.today ?? 0,
+    overdue: counts?.overdue ?? 0,
+  };
 
-  // ---- filtered list ----
-  const filtered = useMemo(() => {
-    const q = query.trim().toLowerCase().replace(/[\s-]/g, "");
-    return jobs.filter((j) => {
-      if (status !== "ALL" && j.status !== status) return false;
-      if (stage && String(j.stageNo) !== stage) return false;
-      if (overdue && !isOverdue(j)) return false;
-      const a = apptState(j);
-      if (appointment === "ANY" && !a) return false;
-      if (appointment === "NONE" && a) return false;
-      if (["TODAY", "UPCOMING", "PAST"].includes(appointment) && a !== appointment.toLowerCase()) return false;
-      if (!q) return true;
-      return [j.jobNo, j.customerName, j.contactNumber, j.regNo, j.salesOfficer].some((v) =>
-        String(v ?? "").toLowerCase().replace(/[\s-]/g, "").includes(q)
-      );
-    });
-  }, [jobs, query, status, stage, appointment, overdue]);
-  const activeFilters = (status !== "ALL" ? 1 : 0) + (appointment ? 1 : 0) + (overdue ? 1 : 0) + (stage ? 1 : 0);
+  const shown = jobs; // already filtered + paged by the server
+  const activeFilters = (appointment ? 1 : 0) + (overdue ? 1 : 0) + (stage ? 1 : 0) + (from || to ? 1 : 0);
   const updatedText = fulfilledTimeStamp ? (Date.now() - fulfilledTimeStamp < 60000 ? "just now" : `${since(new Date(fulfilledTimeStamp).toISOString())} ago`) : "";
 
   // departments with team allocation (Mechanical): from the department lookup or the job row
@@ -525,7 +508,7 @@ export default function DepartmentDashboard({ department }) {
       list.push({ key: "invoice", label: "Invoice", icon: "mdi:receipt-text-outline", current: false, run: () => setInvoiceJobId(job.id) });
     }
     // Extra Job Scope: only after the job is activated
-    if (job.activationEnabled && job.activatedAt && live) {
+    if (job.activationEnabled && job.activatedAt && live && !(job.status === "COMPLETED" || (evDept?.hasJobEnd && evDept?.jobEndStageNo && Number(job.stageNo) > Number(evDept.jobEndStageNo)))) {  // not once the job is completed
       list.push({ key: "extra", label: "Extra Job Scope", icon: "mdi:playlist-plus", current: false, run: () => setExtraJobId(job.id) });
     }
     return list;
@@ -598,7 +581,7 @@ export default function DepartmentDashboard({ department }) {
         .dd-table thead th:first-child { box-shadow: inset 4px 0 0 #c8102e; }
         .dd-table tbody td { padding: 10px 8px; border-bottom: 1px solid #ececef; vertical-align: middle; background: #fff; }
         .dd-table tbody tr:nth-child(even) td { background: #fafafb; }
-        .dd-table tbody tr:hover td { background: #fff1f2; }
+        .dd-table tbody tr:hover td { background: #f3f4f6; }
         .dd-table tbody tr.dd-up td { background: #ecfdf3; }
         .dd-table tbody tr.dd-up td:first-child { box-shadow: inset 5px 0 0 #16a34a; }
         .dd-table tbody tr.dd-up:hover td { background: #d1fae5; }
@@ -624,6 +607,10 @@ export default function DepartmentDashboard({ department }) {
         .dd-skel::after { content: ""; position: absolute; inset: 0; transform: translateX(-100%); background: linear-gradient(90deg, transparent, rgba(255,255,255,.7), transparent); animation: dd-shimmer 1.2s infinite; }
         @keyframes dd-shimmer { 100% { transform: translateX(100%); } }
         .dd-sticky { background: #f6f6f7; }
+        .dd-tabs { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; padding-bottom: 2px; }
+        .dd-tabs::-webkit-scrollbar { display: none; }
+        .dd-tab { flex: 1 1 0; white-space: nowrap; min-height: 44px; padding: 0 14px; border-radius: 10px !important; }
+        @media (max-width: 575.98px) { .dd-tab { flex: 0 0 auto; } .dd-root h4 { font-size: 1.15rem; } .dd-root h4 svg { width: 26px; height: 26px; } }
         @media (max-width: 767.98px) {
           .dd-sticky { position: sticky; top: 0; z-index: 6; padding: 8px 0; box-shadow: 0 6px 10px -8px rgba(15,23,42,.35); }
           .dd-m-card .btn, .dd-m-card .dropdown-toggle { min-height: 44px; font-weight: 600; }
@@ -634,10 +621,10 @@ export default function DepartmentDashboard({ department }) {
       `}</style>
       {/* Header */}
       <div
-        className="d-flex justify-content-between align-items-center gap-2 mb-3 px-3 px-md-4 py-3 text-white"
+        className="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3 px-3 px-md-4 py-2 py-md-3 text-white"
         style={{ background: "linear-gradient(135deg,#0a0a0a 0%,#7a0a14 55%,#c8102e 100%)", borderRadius: 16, boxShadow: "0 10px 26px -12px rgba(200,16,46,.55)" }}
       >
-        <h4 className="mb-0 text-white d-flex align-items-center gap-3">
+        <h4 className="mb-0 text-white d-flex align-items-center gap-2 gap-md-3" style={{ minWidth: 0 }}>
           <Icon icon={ui.icon} width="34" height="34" />
           <span>
             {department}
@@ -687,7 +674,7 @@ export default function DepartmentDashboard({ department }) {
 
           {/* Search + status */}
           <Row className="g-2 align-items-center">
-            <Col xs={12} md={5}>
+            <Col xs={12} md={7}>
               <div className="dd-sticky d-flex gap-2">
                 <InputGroup>
                   <InputGroup.Text>
@@ -705,7 +692,7 @@ export default function DepartmentDashboard({ department }) {
                 </Button>
               </div>
             </Col>
-            <Col xs={12} md={3} className={showFilters ? "" : "d-none d-md-block"}>
+            <Col xs={12} md={5} className={showFilters ? "" : "d-none d-md-block"}>
               <Form.Select value={appointment} onChange={(e) => setAppointment(e.target.value)} aria-label="Appointments" style={{ minHeight: 46, borderRadius: 12, border: "1.5px solid #c4c4ca", ...(appointment ? { borderColor: "#c8102e", fontWeight: 600 } : {}) }}>
                 <option value="">Appointments: all jobs</option>
                 <option value="ANY">With appointment</option>
@@ -715,20 +702,38 @@ export default function DepartmentDashboard({ department }) {
                 <option value="NONE">Walk-in (no appointment)</option>
               </Form.Select>
             </Col>
-            <Col xs={12} md={4} className={`justify-content-md-end ${showFilters ? "d-flex" : "d-none d-md-flex"}`}>
-              <ButtonGroup className="w-100 w-md-auto">
-                {[
-                  ["ALL", "All"],
-                  ["IN_PROGRESS", "In progress"],
-                  ["COMPLETED", "Completed"],
-                ].map(([key, label]) => (
-                  <Button key={key} variant={status === key ? "primary" : "outline-primary"} className="px-3" style={{ minHeight: 46 }} onClick={() => setStatus(key)}>
-                    {label}
-                  </Button>
-                ))}
-              </ButtonGroup>
+          </Row>
+          {/* Date range (job created): filtered on the server */}
+          <Row className={`g-2 align-items-end mt-1 ${showFilters ? "" : "d-none d-md-flex"}`}>
+            <Col xs={6} md={3} lg={2}>
+              <label className="form-label small fw-semibold text-muted mb-1">From date</label>
+              <FormControl type="date" value={from} max={to || undefined} onChange={(e) => setFrom(e.target.value)} aria-label="From date" title="From date (job created)" /></Col>
+            <Col xs={6} md={3} lg={2}>
+              <label className="form-label small fw-semibold text-muted mb-1">To date</label>
+              <FormControl type="date" value={to} min={from || undefined} onChange={(e) => setTo(e.target.value)} aria-label="To date" title="To date (job created)" /></Col>
+            <Col xs={12} md="auto" className="d-flex flex-wrap gap-1">
+              {[["Today", 0], ["7 days", 6], ["30 days", 29]].map(([l, d]) => {
+                const iso = (x) => `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, "0")}-${String(x.getDate()).padStart(2, "0")}`;
+                const t = new Date(); const f = new Date(); f.setDate(t.getDate() - d);
+                const on = from === iso(f) && to === iso(t);
+                return <Button key={l} size="sm" variant={on ? "dark" : "outline-secondary"} style={{ minHeight: 40, borderRadius: 8 }} onClick={() => { setFrom(iso(f)); setTo(iso(t)); }}>{l}</Button>;
+              })}
+              {(from || to) && <Button size="sm" variant="link" onClick={() => { setFrom(""); setTo(""); }}>Clear dates</Button>}
             </Col>
           </Row>
+          {/* Status tabs: always visible, one row; swipe sideways when the screen is narrow */}
+          <div className="dd-tabs mt-2" role="tablist" aria-label="Job status">
+            {[
+              ["IN_PROGRESS", "In progress", counts ? counts.active : jobs.length],
+              ["COMPLETED", "Completed", counts?.completed],
+              ["CANCELLED", "Cancelled", counts?.cancelled],
+              ["ALL", "All", counts ? counts.active + counts.completed + counts.cancelled : undefined],
+            ].map(([key, label, n]) => (
+              <Button key={key} role="tab" aria-selected={status === key} variant={status === key ? "primary" : "outline-primary"} className="dd-tab" onClick={() => { setStatus(key); setPage(1); const t = new Date(); const iso = `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, "0")}-${String(t.getDate()).padStart(2, "0")}`; setFrom(key === "IN_PROGRESS" ? "" : iso); setTo(key === "IN_PROGRESS" ? "" : iso); }}>
+                {label}{n !== undefined && n !== null && <span className="ms-1 opacity-75">({n})</span>}
+              </Button>
+            ))}
+          </div>
         </Card.Header>
 
         <Card.Body className="p-0">
@@ -746,11 +751,11 @@ export default function DepartmentDashboard({ department }) {
             <div className="text-center text-danger py-5">
               Failed to load jobs. <Button size="sm" variant="outline-danger" className="ms-2" onClick={refetch}>Retry</Button>
             </div>
-          ) : filtered.length === 0 ? (
+          ) : shown.length === 0 ? (
             <div className="text-center text-muted py-5">
               <Icon icon="mdi:clipboard-text-off-outline" width="40" height="40" />
               <div className="mt-2">
-                {jobs.length === 0 ? `No ${department} jobs yet.` : "No jobs match your filters."}
+                {(dq || status !== "IN_PROGRESS") ? (dq ? "No jobs match your search." : status === "ALL" ? `No ${department} jobs yet.` : `No ${status === "COMPLETED" ? "completed" : "cancelled"} ${department} jobs.`) : activeFilters === 0 ? `No running ${department} jobs.` : "No jobs match your filters."}
               </div>
             </div>
           ) : (
@@ -769,7 +774,7 @@ export default function DepartmentDashboard({ department }) {
                     </tr>
                   </thead>
                   <tbody>
-                    {filtered.map((j) => (
+                    {shown.map((j) => (
                       <tr key={j.id} className={apptRowClass(j)}>
                         <td>
                           <span className="dd-jobno">{j.jobNo}</span>
@@ -805,7 +810,7 @@ export default function DepartmentDashboard({ department }) {
 
               {/* Phone / small tablet: cards */}
               <div className="d-xl-none p-2 d-flex flex-column gap-2">
-                {filtered.map((j) => (
+                {shown.map((j) => (
                   <div key={j.id} className={`dd-m-card p-2 bg-white ${apptRowClass(j)}`}>
                     <div className="d-flex justify-content-between align-items-center gap-2 flex-wrap">
                       <div className="d-flex align-items-center gap-2 flex-wrap">
@@ -829,6 +834,22 @@ export default function DepartmentDashboard({ department }) {
                 ))}
               </div>
             </>
+          )}
+          {!isLoading && !isError && (pageData?.total || 0) > 0 && (
+            <div className="d-flex align-items-center justify-content-between gap-2 flex-wrap p-3 border-top">
+              <small className="text-muted d-inline-flex align-items-center gap-2">
+                Rows
+                <Form.Select size="sm" style={{ width: 76 }} value={sz} onChange={(e) => setPageSize(Number(e.target.value))} aria-label="Rows per page">
+                  {[10, 25].map((n) => <option key={n} value={n}>{n}</option>)}
+                </Form.Select>
+                {(page - 1) * sz + 1}–{Math.min(page * sz, pageData.total)} of {pageData.total}{isFetching ? " · loading…" : ""}
+              </small>
+              <div className="d-flex align-items-center gap-2">
+                <Button size="sm" variant="outline-secondary" style={{ minHeight: 40 }} disabled={page <= 1 || isFetching} onClick={() => setPage((p) => Math.max(1, p - 1))}>‹ Prev</Button>
+                <span className="small">Page {page} / {totalPages}</span>
+                <Button size="sm" variant="outline-secondary" style={{ minHeight: 40 }} disabled={page >= totalPages || isFetching} onClick={() => setPage((p) => p + 1)}>Next ›</Button>
+              </div>
+            </div>
           )}
         </Card.Body>
       </Card>

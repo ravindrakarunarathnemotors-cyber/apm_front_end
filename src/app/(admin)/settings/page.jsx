@@ -514,7 +514,7 @@ function TaxInvoice() {
       <div className="col-12 col-xl-7">
         <Card className="st-card mb-3"><Card.Body>
           <div className="st-title"><Icon icon="mdi:percent-outline" width="20" height="20" /> Tax (VAT)</div>
-          <Form.Check type="switch" id="st-vat-on" className="mb-3" label="Add VAT to new invoices by default (tax invoice)" checked={!!f.vatDefaultOn} onChange={(e) => put("vatDefaultOn", e.target.checked)} />
+          <Form.Check type="switch" id="st-vat-on" className="mb-3" label="Add VAT to new invoices by default (invoice)" checked={!!f.vatDefaultOn} onChange={(e) => put("vatDefaultOn", e.target.checked)} />
           <div className="row g-3">
             <div className="col-12 col-md-4"><Form.Label className="fw-semibold">VAT %</Form.Label><Form.Control type="number" min="0" max="100" step="0.01" value={f.vatPercent} onChange={set("vatPercent")} /></div>
             <div className="col-12 col-md-8"><Form.Label className="fw-semibold">VAT registration no</Form.Label><Form.Control value={f.vatRegNo} onChange={set("vatRegNo")} maxLength={60} /></div>

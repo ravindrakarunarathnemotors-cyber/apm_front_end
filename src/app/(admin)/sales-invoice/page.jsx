@@ -3,6 +3,7 @@
 // Finance > Sales Invoice   ->   src\app\sales-invoice\page.jsx   (route /sales-invoice)
 // Lists every invoice (one per job). Click a row to open the invoice / payments window.
 import { useEffect, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import { Alert, Badge, Button, ButtonGroup, FormControl, Spinner, Table } from "react-bootstrap";
 import { Icon } from "@iconify/react";
 import { useGetSalesInvoicesQuery } from "./salesInvoiceApi";             // <- place salesInvoiceApi.js next to this page.jsx
@@ -17,17 +18,20 @@ const STATUS = {
   PAID: { label: "Paid", bg: "#dcfce7", fg: "#166534" },
   CANCELLED: { label: "Cancelled", bg: "#e5e7eb", fg: "#4b5563" },
 };
-const FILTERS = [["", "All"], ["UNPAID", "Unpaid"], ["PARTIAL", "Partial"], ["PAID", "Paid"], ["CANCELLED", "Cancelled"]];
+const FILTERS = [["", "All"], ["UNPAID", "Unpaid"], ["PARTIAL", "Partial"], ["PAID", "Paid"], ["CREDIT", "Credit"], ["CANCELLED", "Cancelled"]];
 const Pill = ({ s }) => { const x = STATUS[s] || { label: s, bg: "#e5e7eb", fg: "#374151" }; return <span style={{ background: x.bg, color: x.fg, fontWeight: 600, fontSize: ".75rem", padding: "2px 10px", borderRadius: 999, whiteSpace: "nowrap" }}>{x.label}</span>; };
 
 export default function SalesInvoicePage() {
   const [q, setQ] = useState("");
   const [qDebounced, setQd] = useState("");
-  const [status, setStatus] = useState("");
+  const [status, setStatus] = useState("UNPAID");   // opens on the Unpaid invoices; "All" shows everything
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
   const [page, setPage] = useState(1);
   const [openJob, setOpenJob] = useState(null);
+  // a notification ("Job completed · invoice ready") opens this page with ?job=<id>: that invoice opens by itself
+  const jobParam = useSearchParams().get("job");
+  useEffect(() => { if (jobParam && /^\d+$/.test(jobParam)) setOpenJob(jobParam); }, [jobParam]);
   const [newSale, setNewSale] = useState(false);
   useEffect(() => { const h = setTimeout(() => { setQd(q.trim()); setPage(1); }, 350); return () => clearTimeout(h); }, [q]);
 
@@ -114,11 +118,17 @@ export default function SalesInvoicePage() {
                     <td className="text-end fw-semibold" style={{ color: r.balance > 0 && r.status !== "CANCELLED" ? "#b45309" : "#6b7280" }}>{money(r.balance)}</td>
                     <td>
                       <Pill s={r.status} />
-                      {!r.isSale && !r.isCancelFee && r.jobStatus !== "COMPLETED" && (
+                      {r.onCredit && (
+                        <div className="mt-1 d-flex flex-wrap gap-1">
+                          <span style={{ background: "#ede9fe", color: "#5b21b6", fontWeight: 600, fontSize: ".7rem", padding: "2px 9px", borderRadius: 999, whiteSpace: "nowrap" }}>On credit{r.creditDue ? ` · due ${new Date(`${r.creditDue}T00:00:00`).toLocaleDateString(undefined, { day: "2-digit", month: "short" })}` : ""}</span>
+                          {r.overdueDays > 0 && <span style={{ background: "#fee2e2", color: "#991b1b", fontWeight: 700, fontSize: ".7rem", padding: "2px 9px", borderRadius: 999, whiteSpace: "nowrap" }}>Overdue {r.overdueDays}d</span>}
+                        </div>
+                      )}
+                      {!r.isSale && !r.isCancelFee && !r.jobDone && (
                         <div className="mt-1"><span className="si-lock" title={r.jobStatus === "CANCELLED" ? "The job was cancelled - this invoice is cancelled" : "Payments can be recorded after the job is completed"}><Icon icon={r.jobStatus === "CANCELLED" ? "mdi:cancel" : "mdi:lock-outline"} width="12" height="12" /> {r.jobStatus === "CANCELLED" ? "Job cancelled" : "Job not completed yet"}</span></div>
                       )}
                     </td>
-                    <td className="text-end">{!r.isSale && !r.isCancelFee && r.jobStatus !== "COMPLETED" && r.jobStatus !== "CANCELLED"
+                    <td className="text-end">{!r.isSale && !r.isCancelFee && !r.jobDone && r.jobStatus !== "CANCELLED"
                       ? <Button size="sm" variant="outline-secondary" title="View only - payments open after the job is completed" onClick={(e) => { e.stopPropagation(); setOpenJob(r.ref); }}><Icon icon="mdi:eye-outline" width="15" height="15" /> View</Button>
                       : <Button size="sm" variant="outline-dark" onClick={(e) => { e.stopPropagation(); setOpenJob(r.ref); }}>Open</Button>}</td>
                   </tr>

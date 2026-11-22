@@ -22,6 +22,7 @@ import TeamReviewModal from "./TeamReviewModal"; // Review Team Inspection Sheet
 import DeptTransferModal from "./DeptTransferModal"; // Transfer to other departments (after the review)
 import JobEndModal from "./JobEndModal"; // Job Completed / copy the job card to the Account Department
 import HandoverCheckModal from "./HandoverCheckModal"; // Handover readiness (after Job Completed)
+import { useNotifyInvoiceReadyMutation } from "./jobCancelApi";
 import DeliveryReviewModal from "./DeliveryReviewModal"; // Delivery Review (after Handover Readiness)
 import FreeInspectionModal from "./FreeInspectionModal"; // Free Inspection Schedule (after Delivery Review)
 import InvoiceModal from "./InvoiceModal"; // Invoice + payments (created when the Customer Approval is completed)
@@ -62,6 +63,7 @@ export default function JobActionsCell({ job, block = false }) {
 
   // Stage 4: the job has no department yet -> "Select Department" (same call as the CRM jobs table)
   const waitingForDepartment = job.status === "IN_PROGRESS" && job.stageNo === DEPARTMENT_STAGE_NO && !job.departmentName;
+  const [notifyInvoiceReady] = useNotifyInvoiceReadyMutation();   // the job is completed -> the Sales Invoice team gets a notification
   const [viewOpen, setViewOpen] = useState(false);
   const [complaintOpen, setComplaintOpen] = useState(false);
   // the department was just selected for this job (stage 4) -> the Customer Complaint window opens by itself
@@ -259,8 +261,8 @@ export default function JobActionsCell({ job, block = false }) {
     list.push({ key: "freeinsp", label: open ? "Free Inspection" : "Free Insp.", icon: "mdi:calendar-check-outline", current: open, run: () => setFreeInspOpen(true) });
   }
 
-  // Invoice (created when the Customer Approval stage is completed)
-  if (evDept?.hasCustomerApproval && evDept.approvalStageNo && job.stageNo > evDept.approvalStageNo && live) {
+  // Invoice: created when the job is ACTIVATED (departments with a Job Activation stage); otherwise after the Customer Approval stage
+  if (evDept?.hasCustomerApproval && evDept.approvalStageNo && job.stageNo > evDept.approvalStageNo && (evDept?.hasJobActivation ? Boolean(job.activatedAt) : true)) {
     list.push({ key: "invoice", label: "Invoice", icon: "mdi:receipt-text-outline", current: false, run: () => setInvoiceOpen(true) });
   }
   // Wash: the invoice is created when the job is started, and the charges are added to it as the stages go on
@@ -269,7 +271,7 @@ export default function JobActionsCell({ job, block = false }) {
   }
 
   // Extra Job Scope: only after the job is activated
-  if (job.activationEnabled && job.activatedAt && live) {
+  if (job.activationEnabled && job.activatedAt && live && !(job.status === "COMPLETED" || (evDept?.hasJobEnd && evDept?.jobEndStageNo && Number(job.stageNo) > Number(evDept.jobEndStageNo)))) {  // not once the job is completed
     list.push({ key: "extra", label: "Extra Job Scope", icon: "mdi:playlist-plus", current: false, run: () => setExtraOpen(true) });
   }
 
@@ -330,7 +332,7 @@ export default function JobActionsCell({ job, block = false }) {
       {teamInspOpen && <TeamInspectionModal key={`ti${job.id}`} jobId={job.id} onHide={() => setTeamInspOpen(false)} onSaved={({ stageCompleted }) => { if (stageCompleted && evDept?.hasTeamReview) setTeamReviewOpen(true); }} />}
       {teamReviewOpen && <TeamReviewModal key={`tr${job.id}`} jobId={job.id} onHide={() => setTeamReviewOpen(false)} onSaved={({ reopened, stageCompleted }) => { if (reopened) setTeamInspOpen(true); else if (stageCompleted && evDept?.hasDeptTransfer) setTransferOpen(true); }} />}
       {transferOpen && <DeptTransferModal key={`dt${job.id}`} jobId={job.id} onHide={() => setTransferOpen(false)} onSaved={({ stageCompleted }) => { if (!stageCompleted) return; if (evDept?.hasJobEnd) setJobEndOpen(true); else if (evDept?.hasHandoverCheck) setHandoverOpen(true); }} />}
-      {jobEndOpen && <JobEndModal key={`je${job.id}`} jobId={job.id} onHide={() => setJobEndOpen(false)} onSaved={({ stageCompleted }) => { if (stageCompleted && evDept?.hasHandoverCheck) setHandoverOpen(true); }} />}
+      {jobEndOpen && <JobEndModal key={`je${job.id}`} jobId={job.id} onHide={() => setJobEndOpen(false)} onSaved={({ stageCompleted }) => { if (stageCompleted) { notifyInvoiceReady({ jobId: job.id }).unwrap().catch(() => {}); if (evDept?.hasHandoverCheck) setHandoverOpen(true); } }} />}
       {handoverOpen && <HandoverCheckModal key={`hc${job.id}`} jobId={job.id} onHide={() => setHandoverOpen(false)} onSaved={({ stageCompleted }) => { if (!stageCompleted) return; if (evDept?.hasDeliveryReview) setDeliveryOpen(true); else if (wdDept?.hasWashDelivery) setWashDelOpen(true); }} />}
       {washDelOpen && <WashDeliveryReviewModal key={`wd${job.id}`} jobId={job.id} onHide={() => setWashDelOpen(false)} onSaved={({ stageCompleted }) => { if (stageCompleted && evDept?.hasFreeInspection) setFreeInspOpen(true); }} />}
       {deliveryOpen && <DeliveryReviewModal key={`dr${job.id}`} jobId={job.id} onHide={() => setDeliveryOpen(false)} onSaved={({ stageCompleted }) => { if (stageCompleted && evDept?.hasFreeInspection) setFreeInspOpen(true); }} />}

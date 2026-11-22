@@ -16,7 +16,7 @@ import {
   useUpdateSparePartItemMutation,
 } from "@/store/features/apiSlice";
 import { useSearchSpareLimitedQuery } from "./sparePartsSearchApi";
-import { useSetPartWarrantyMutation } from "./inspectionQtyApi";
+import { useSetPartWarrantyMutation, useSetPartLineMarkupMutation } from "./inspectionQtyApi";
 
 // Spare Part Review & Order (all departments that use it)
 // Props: jobId, readOnly?
@@ -133,8 +133,9 @@ export default function SparePartsSections({ jobId, readOnly: lockedByParent, ma
   // price adjustment (markup %) of the job: added to the unit price of EACH part / quotation line
   const pct = Number(markupPercent) || 0;
   // the % is added to the UNIT PRICE of each line, so the line total = qty x (unit price + %)
-  const adjUnit = (u) => Math.round((Number(u) || 0) * (100 + pct)) / 100;
-  const lineAdj = (q, u) => Math.round((Number(q) || 0) * (adjUnit(u) - (Number(u) || 0)) * 100) / 100;
+  const adjUnit = (u, own) => Math.round((Number(u) || 0) * (100 + (own != null ? Number(own) : pct))) / 100; // own = the part's individual % (null = follow the job spare %)
+  const lineAdj = (q, u, own) => Math.round((Number(q) || 0) * (adjUnit(u, own) - (Number(u) || 0)) * 100) / 100;
+  const linePct = (i) => (i?.markupPercent != null ? Number(i.markupPercent) : pct);
   const { data, isLoading, isError, error: loadError, refetch, isFetching } = useGetSparePartsQuery(jobId, { skip: !jobId, refetchOnMountOrArgChange: true });
   const [addItem, { isLoading: adding }] = useAddSparePartItemMutation();
   const [updateItem] = useUpdateSparePartItemMutation();
@@ -144,6 +145,8 @@ export default function SparePartsSections({ jobId, readOnly: lockedByParent, ma
   const [sendLink, { isLoading: linking }] = useSendSparePartsLinkMutation();
   const [setHeader] = useSetSparePartsHeaderMutation();
   const [setPartWarranty] = useSetPartWarrantyMutation();
+  const [setLineMarkup] = useSetPartLineMarkupMutation();
+  const changeLinePct = async (i, v) => { try { await setLineMarkup({ jobId, itemId: i.id, percent: v === "same" ? null : Number(v) }).unwrap(); } catch (ex) { fail(ex, "Could not change the price adjustment of this part."); } };
   // "Warranty available? Yes": a line marked as a warranty claim is shown as "Warranty claim" and is not charged
   const claimed = (x) => Boolean(warrantyOn && x?.warrantyClaim);
   const toggleClaim = async (i, claim) => { try { await setPartWarranty({ jobId, itemId: i.id, claim }).unwrap(); } catch (ex) { fail(ex, "Could not change the warranty claim."); } };
@@ -233,7 +236,7 @@ export default function SparePartsSections({ jobId, readOnly: lockedByParent, ma
     } catch (ex) { fail(ex, "Could not upload to the ERP."); }
   };
 
-  const partsGross = data ? data.items.filter((i) => !claimed(i)).reduce((sum, i) => sum + numOf(i, "qty") * adjUnit(numOf(i, "unitPrice")), 0) : 0;
+  const partsGross = data ? data.items.filter((i) => !claimed(i)).reduce((sum, i) => sum + numOf(i, "qty") * adjUnit(numOf(i, "unitPrice"), i.markupPercent), 0) : 0;
   if (isLoading) return <div className="text-center py-3"><Spinner size="sm" /></div>;
   if (isError || !data) return null; // department without spare parts
   // "No spare parts needed": the add-part form, the list, the quotation requests and the send bar are hidden - only this switch stays
@@ -288,19 +291,25 @@ export default function SparePartsSections({ jobId, readOnly: lockedByParent, ma
                       return (
                         <tr key={`${i.id}-${i.brand}`} className={i.stockStatus === "OUT_OF_STOCK" ? "table-warning" : ""}>
                           <td className="text-muted">{letter(n)}.</td>
-                          <td>{i.name}<div><Badge bg={sv}>{st}</Badge> {i.priceSource === "MANUAL" && <Badge bg="warning" text="dark">Manual price</Badge>} {i.priceSource === "LOGISTICS" && <Badge bg="info">Updated by Logistic &amp; Stock</Badge>}</div>{i.stockStatus === "OUT_OF_STOCK" && <div className="small text-danger">Stock not available · update the price manually</div>}
+                          <td>{i.name}<div><Badge bg={sv}>{st}</Badge> {!i.partId && <Badge bg="dark">Manual entry</Badge>} {i.priceSource === "MANUAL" && <Badge bg="warning" text="dark">Manual price</Badge>} {i.priceSource === "LOGISTICS" && <Badge bg="info">Updated by Logistic &amp; Stock</Badge>}</div>{i.stockStatus === "OUT_OF_STOCK" && <div className="small text-danger">Stock not available · update the price manually</div>}
                             {warrantyOn && <div><ClaimPill on={Boolean(i.warrantyClaim)} disabled={readOnly} onChange={(v) => toggleClaim(i, v)} /></div>}</td>
                           <td className="small">{i.brand || "-"}</td>
                           <td className="small">{i.quality || "-"}</td>
                           <td><FormControl size="sm" type="number" min="1" disabled={readOnly} value={live[i.id]?.qty ?? i.qty} onChange={(e) => setLiveField(i.id, "qty", e.target.value)} onBlur={() => commit(i, "qty")} /></td>
                           <td className="text-end text-nowrap">
-                            <div className={claimed(i) ? "text-muted text-decoration-line-through" : "fw-semibold"}>{money(adjUnit(i.unitPrice))}</div>
-                            {pct > 0 && showAdjDetails && !claimed(i) && (<>
+                            <div className={claimed(i) ? "text-muted text-decoration-line-through" : "fw-semibold"}>{money(adjUnit(i.unitPrice, i.markupPercent))}</div>
+                            {!claimed(i) && (!readOnly || i.markupPercent != null) && (
+                              <select className="form-select form-select-sm ms-auto mt-1" style={{ fontSize: ".72rem", padding: "1px 22px 1px 6px", minHeight: 26, width: "auto", maxWidth: 130 }} aria-label="Price adjustment of this part" disabled={readOnly}
+                                value={i.markupPercent != null ? String(Number(i.markupPercent)) : "same"} onChange={(e) => changeLinePct(i, e.target.value)}>
+                                <option value="same">Job % ({pct === 0 ? "None" : `+${pct}%`})</option>
+                                {[...new Set([...(data?.markupOptions || [0, 2, 5, 8, 10, 12]), ...(i.markupPercent != null ? [Number(i.markupPercent)] : [])])].sort((a, b) => a - b).map((p) => <option key={p} value={String(p)}>{p === 0 ? "None" : `+${p}%`}</option>)}
+                              </select>)}
+                            {linePct(i) > 0 && showAdjDetails && !claimed(i) && (<>
                               <div className="small text-muted">Actual: {money(i.unitPrice)}</div>
-                              <div className="small text-success">+{money(adjUnit(i.unitPrice) - i.unitPrice)} ({pct}%)</div>
+                              <div className="small text-success">+{money(adjUnit(i.unitPrice, i.markupPercent) - i.unitPrice)} ({linePct(i)}%)</div>
                             </>)}
                           </td>
-                          <td className="text-end">{claimed(i) ? <Badge bg="success">Warranty claim</Badge> : money(numOf(i, "qty") * adjUnit(numOf(i, "unitPrice")))}{pct > 0 && showAdjDetails && !claimed(i) && <div className="small text-success text-nowrap">+{money(lineAdj(numOf(i, "qty"), numOf(i, "unitPrice")))} increase</div>}</td>
+                          <td className="text-end">{claimed(i) ? <Badge bg="success">Warranty claim</Badge> : money(numOf(i, "qty") * adjUnit(numOf(i, "unitPrice"), i.markupPercent))}{linePct(i) > 0 && showAdjDetails && !claimed(i) && <div className="small text-success text-nowrap">+{money(lineAdj(numOf(i, "qty"), numOf(i, "unitPrice"), i.markupPercent))} increase</div>}</td>
                           <td>{!readOnly && <Button size="sm" variant="outline-danger" onClick={() => remove(i)}><Icon icon="mdi:delete-outline" width="16" height="16" /></Button>}</td>
                         </tr>
                       );
@@ -319,14 +328,29 @@ export default function SparePartsSections({ jobId, readOnly: lockedByParent, ma
                 {adjustment}
                 {!readOnly && showManual && (
                   <div className="border rounded p-2 bg-light">
-                    <div className="small fw-semibold mb-1">Add / update manually</div>
-                    <div className="row g-2">
-                      <div className="col-12 col-md-4"><FormControl size="sm" autoComplete="off" placeholder="Spare part name" value={manual.name} onChange={(e) => setManual({ ...manual, name: e.target.value })} /></div>
-                      <div className="col-6 col-md-2 d-flex gap-1"><FormSelect size="sm" value={manual.brand} onChange={(e) => setManual({ ...manual, brand: e.target.value })}><option value="">Brand</option>{brands.map((b) => <option key={b}>{b}</option>)}</FormSelect><Button size="sm" variant="outline-secondary" title="Add a brand" onClick={() => newOption("BRAND")}>+</Button></div>
-                      <div className="col-6 col-md-2"><FormSelect size="sm" value={manual.quality} onChange={(e) => setManual({ ...manual, quality: e.target.value })}>{qualities.map((b) => <option key={b}>{b}</option>)}</FormSelect></div>
-                      <div className="col-3 col-md-1"><FormControl size="sm" type="number" min="1" placeholder="Qty" value={manual.qty} onChange={(e) => setManual({ ...manual, qty: e.target.value })} /></div>
-                      <div className="col-5 col-md-2"><FormControl size="sm" type="number" min="0" step="0.01" placeholder="Price" value={manual.unitPrice} onChange={(e) => setManual({ ...manual, unitPrice: e.target.value })} /></div>
-                      <div className="col-4 col-md-1 d-grid"><Button size="sm" disabled={adding} onClick={addManual}>Add</Button></div>
+                    <div className="small fw-semibold mb-2"><Icon icon="mdi:plus-circle-outline" width="16" height="16" className="me-1" />Add / update a spare part manually</div>
+                    <div className="row g-2 align-items-end">
+                      <div className="col-12 col-md-3">
+                        <Form.Label htmlFor="sp-name" className="small fw-semibold mb-1">Spare part name <span className="text-danger">*</span></Form.Label>
+                        <FormControl id="sp-name" size="sm" autoComplete="off" placeholder="e.g. Oil filter" value={manual.name} onChange={(e) => setManual({ ...manual, name: e.target.value })} />
+                      </div>
+                      <div className="col-6 col-md-2">
+                        <Form.Label htmlFor="sp-brand" className="small fw-semibold mb-1">Brand</Form.Label>
+                        <div className="d-flex gap-1"><FormSelect id="sp-brand" size="sm" value={manual.brand} onChange={(e) => setManual({ ...manual, brand: e.target.value })}><option value="">Select brand</option>{brands.map((b) => <option key={b}>{b}</option>)}</FormSelect><Button size="sm" variant="outline-secondary" title="Add a brand" onClick={() => newOption("BRAND")}>+</Button></div>
+                      </div>
+                      <div className="col-6 col-md-2">
+                        <Form.Label htmlFor="sp-quality" className="small fw-semibold mb-1">Quality</Form.Label>
+                        <FormSelect id="sp-quality" size="sm" value={manual.quality} onChange={(e) => setManual({ ...manual, quality: e.target.value })}>{qualities.map((b) => <option key={b}>{b}</option>)}</FormSelect>
+                      </div>
+                      <div className="col-4 col-md-1">
+                        <Form.Label htmlFor="sp-qty" className="small fw-semibold mb-1">Qty</Form.Label>
+                        <FormControl id="sp-qty" size="sm" type="number" min="1" placeholder="1" value={manual.qty} onChange={(e) => setManual({ ...manual, qty: e.target.value })} />
+                      </div>
+                      <div className="col-8 col-md-2">
+                        <Form.Label htmlFor="sp-price" className="small fw-semibold mb-1">Unit price (Rs.)</Form.Label>
+                        <FormControl id="sp-price" size="sm" type="number" min="0" step="0.01" placeholder="0.00" value={manual.unitPrice} onChange={(e) => setManual({ ...manual, unitPrice: e.target.value })} />
+                      </div>
+                      <div className="col-12 col-md-2 d-grid"><Button size="sm" disabled={adding} onClick={addManual}><Icon icon="mdi:plus" width="16" height="16" /> Add item</Button></div>
                     </div>
                   </div>
                 )}
@@ -335,13 +359,19 @@ export default function SparePartsSections({ jobId, readOnly: lockedByParent, ma
               {/* Third-party quotation */}
               <Card title="Request quotation from third parties" icon="mdi:storefront-outline" color="#0891b2" done={data.quotes.length > 0} summary={`${data.quotes.length} request(s)`} hint="Item photo + description. It is uploaded to the ERP and Inventory & Spare Parts is notified to answer with a price.">
                 {!readOnly && (
-                  <div className="row g-2 align-items-start mb-2">
-                    <div className="col-md-4 d-flex align-items-center gap-2">
-                      <Button size="sm" variant="outline-primary" disabled={uploading} onClick={() => photoRef.current?.click()}>{uploading ? <Spinner size="sm" /> : <Icon icon="mdi:camera-outline" width="16" height="16" />} Item photo</Button>
-                      <input ref={photoRef} type="file" hidden accept="image/*" capture="environment" onChange={onPhoto} />
-                      {quote.photoUrl && <img src={quote.photoUrl} alt="" style={{ height: 38, borderRadius: 4 }} />}
+                  <div className="row g-2 align-items-end mb-2">
+                    <div className="col-md-4">
+                      <Form.Label className="small fw-semibold mb-1">Item photo</Form.Label>
+                      <div className="d-flex align-items-center gap-2">
+                        <Button size="sm" variant="outline-primary" disabled={uploading} onClick={() => photoRef.current?.click()}>{uploading ? <Spinner size="sm" /> : <Icon icon="mdi:camera-outline" width="16" height="16" />} {quote.photoUrl ? "Change photo" : "Take / choose photo"}</Button>
+                        <input ref={photoRef} type="file" hidden accept="image/*" capture="environment" onChange={onPhoto} />
+                        {quote.photoUrl && <img src={quote.photoUrl} alt="" style={{ height: 38, borderRadius: 4 }} />}
+                      </div>
                     </div>
-                    <div className="col-md-6"><FormControl as="textarea" rows={2} size="sm" maxLength={1000} placeholder="Add description" value={quote.description} onChange={(e) => setQuote({ ...quote, description: e.target.value })} /></div>
+                    <div className="col-md-6">
+                      <Form.Label htmlFor="sp-qdesc" className="small fw-semibold mb-1">Description <span className="text-danger">*</span></Form.Label>
+                      <FormControl id="sp-qdesc" as="textarea" rows={2} size="sm" maxLength={1000} placeholder="Describe the part you need a price for (name, vehicle, any details)" value={quote.description} onChange={(e) => setQuote({ ...quote, description: e.target.value })} />
+                    </div>
                     <div className="col-md-2 d-grid"><Button size="sm" disabled={quoting} onClick={addQuoteReq}><Icon icon="mdi:plus" width="16" height="16" /> Add request</Button></div>
                   </div>
                 )}

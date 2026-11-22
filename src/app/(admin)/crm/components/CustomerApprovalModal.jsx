@@ -13,6 +13,7 @@ import {
   useSendApprovalSmsMutation,
   useSendClientPartsSmsMutation,
 } from "./customerApprovalApi";
+import { useRemindCustomerClientPartsMutation, useRemindInventoryClientPartsMutation } from "./clientPartsRemindApi";
 import { printHtml, savePdf } from "./estimatePdf";
 import { DEFAULT_COMPANY, termsHtml, useGetCompanyProfileQuery, useGetTermsQuery } from "./settingsApi";
 
@@ -31,11 +32,14 @@ const VIA = [
 ];
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 // Same look as the spare parts quotation (KARUNARATHNE AUTO ZONE, maroon + gold)
+// Printed pages: every page carries the document name + vehicle number at the top and "Page x of y" at the bottom (so a 2nd page can be told apart). Browsers without page margin boxes just ignore it.
+const pageCss = (label) => `@page{@top-right{content:"${String(label).replace(/["\\\n\r]/g, " ")}";font:600 9px "Segoe UI",Helvetica,Arial,sans-serif;color:#78716c}@bottom-center{content:"Page " counter(page) " of " counter(pages);font:9px "Segoe UI",Helvetica,Arial,sans-serif;color:#78716c}}`;
 const DOC_CSS = `@page{size:A4;margin:14mm}
 :root{--brand:#8f0b0b;--brand-d:#5e0404;--gold:#a8864f;--ink:#1c1917;--muted:#78716c;--line:#e7e2dc;--soft:#f6f4f1}
 *{box-sizing:border-box}
 body{font-family:"Segoe UI",Helvetica,Arial,sans-serif;color:var(--ink);margin:0;font-size:12.5px;line-height:1.45;-webkit-print-color-adjust:exact;print-color-adjust:exact}
 .page{max-width:794px;margin:0 auto;padding:24px 28px}
+.page{display:flex;flex-direction:column;min-height:260mm}.end{margin-top:auto;break-inside:avoid}@media print{.page{min-height:calc(100vh - 4mm)}}
 .top{display:flex;justify-content:space-between;align-items:flex-start;gap:18px;padding-bottom:14px;border-bottom:3px solid var(--brand)}
 .top > div:first-child{flex:1 1 auto;min-width:0}
 .top > .doc{flex:0 0 auto;max-width:42%}
@@ -94,26 +98,20 @@ const fmtTime = (hours, days) => {
   return [d > 0 ? `${d} Day${d === 1 ? "" : "s"}` : "", h > 0 ? `${h} Hrs` : "", m > 0 ? `${m} Min` : ""].filter(Boolean).join(" ");
 };
 
-// Time picker: big - / + buttons around the number, plus one-tap quick values
-function TimeStepper({ label, unit, icon, value, onChange, step, quick, disabled }) {
+// Time picker: label, then a pill with - [number unit] +
+function TimeStepper({ label, unit, icon, value, onChange, step, disabled }) {
   const n = value === "" || value === null || value === undefined ? 0 : Number(value) || 0;
   const setN = (v) => { const x = Math.max(0, Math.round(v * 10) / 10); onChange(x === 0 ? "" : String(x)); };
   return (
-    <div className="ts-box">
-      <div className="ts-label"><Icon icon={icon} width="18" height="18" /> {label}</div>
-      <div className="ts-row">
-        <button type="button" className="ts-btn" disabled={disabled || n <= 0} onClick={() => setN(n - step)} aria-label={`Decrease ${label}`}><Icon icon="mdi:minus" width="24" height="24" /></button>
-        <div className="ts-val">
-          <input type="number" inputMode="decimal" min="0" step={step} disabled={disabled} placeholder="0" value={value} onChange={(e) => onChange(e.target.value)} />
+    <div className="et-unit">
+      <div className="et-ulabel"><Icon icon={icon} width="16" height="16" /> {label}</div>
+      <div className="et-pill">
+        <button type="button" className="et-btn" disabled={disabled || n <= 0} onClick={() => setN(n - step)} aria-label={`Decrease ${label}`}><Icon icon="mdi:minus" width="20" height="20" /></button>
+        <div className="et-val">
+          <input type="number" inputMode="decimal" min="0" step={step} disabled={disabled} placeholder="0" aria-label={label} value={value} onChange={(e) => onChange(e.target.value)} />
           <span>{unit}</span>
         </div>
-        <button type="button" className="ts-btn" disabled={disabled} onClick={() => setN(n + step)} aria-label={`Increase ${label}`}><Icon icon="mdi:plus" width="24" height="24" /></button>
-      </div>
-      <div className="ts-chips">
-        {quick.map((q) => (
-          <button key={q} type="button" disabled={disabled} className={`ts-chip ${n === q ? "on" : ""}`} onClick={() => setN(q)}>{q}</button>
-        ))}
-        <button type="button" disabled={disabled || n === 0} className="ts-chip clr" onClick={() => onChange("")}>Clear</button>
+        <button type="button" className="et-btn" disabled={disabled} onClick={() => setN(n + step)} aria-label={`Increase ${label}`}><Icon icon="mdi:plus" width="20" height="20" /></button>
       </div>
     </div>
   );
@@ -171,6 +169,8 @@ export default function CustomerApprovalModal({ jobId, onHide, onSaved }) {
   const [sendLogistics, { isLoading: sendingLogi }] = useSendApprovalLogisticsMutation();
   const [sendSmsApi] = useSendApprovalSmsMutation();
   const [sendPartsSms] = useSendClientPartsSmsMutation();
+  const [remindInventory, { isLoading: remindingInv }] = useRemindInventoryClientPartsMutation();
+  const [remindCustomer, { isLoading: remindingCus }] = useRemindCustomerClientPartsMutation();
   const [partsBusy, setPartsBusy] = useState(false);
 
   const [form, setForm] = useState(null);
@@ -203,7 +203,7 @@ export default function CustomerApprovalModal({ jobId, onHide, onSaved }) {
   const fail = (ex, fb) => Swal.fire({ title: "Failed", text: ex?.data?.message || ex?.message || fb, icon: "error" });
   const job = data?.job, ctx = data?.context, saved = data?.saved;
   // what the customer can bring: the spare parts AND the third-party items (a third-party item is saved as the negative number of its id)
-  const selParts = ctx ? [...ctx.parts, ...(ctx.quotes || []).map((q) => ({ id: -q.id, name: q.description, brand: "Third party", quality: "", qty: 1, isQuote: true }))] : [];
+  const selParts = ctx ? [...ctx.parts, ...(ctx.allQuotes || ctx.quotes || []).map((q) => ({ id: -q.id, name: q.description, brand: "Third party", quality: "", qty: 1, isQuote: true, noPrice: q.quotedPrice == null }))] : [];
   const readOnly = data && !data.canRecord;
 
   // The form is filled once from the saved data (the saved time stamps keep coming from the server)
@@ -214,7 +214,7 @@ export default function CustomerApprovalModal({ jobId, onHide, onSaved }) {
       estHours: s.estHours ?? "", estDays: s.estDays ?? "", includeSpareParts: s.includeSpareParts, includeLabour: s.includeLabour,
       manualItems: [], washOptionIds: [], sentVia: (s.sentVia || []).filter((v) => v === "SMS"),
       decision: s.decision, agreedScope: s.agreedScope || [], extraNote: s.extraNote || "", partsBy: s.partsBy,
-      clientPartsFiles: s.clientPartsFiles || [], clientParts: s.clientParts || [], thirdPartyNote: s.thirdPartyNote || "",
+      clientPartsFiles: s.clientPartsFiles || [], clientParts: s.clientParts || [], unusedParts: s.unusedParts || [], thirdPartyNote: s.thirdPartyNote || "",
     };
     setForm(f); snapRef.current = JSON.stringify(f);
   }, [data, form]);
@@ -236,9 +236,9 @@ export default function CustomerApprovalModal({ jobId, onHide, onSaved }) {
     // by what the customer agreed: "Agreed scope only" counts only the ticked repair items; spare parts the customer brings are not charged
     const keyOf = (l) => l.repairType || l.description;
     const labourLines = ctx.labour.filter((l) => !l.warrantyClaim && (form.decision !== "PARTIAL" || form.agreedScope.includes(keyOf(l))));
-    const partLines = ctx.parts.filter((p) => !p.warrantyClaim && !(form.partsBy === "CLIENT" && form.clientParts.includes(p.id)));
+    const partLines = ctx.parts.filter((p) => !p.warrantyClaim && !(form.partsBy === "CLIENT" && (form.clientParts.includes(p.id) || form.unusedParts.includes(p.id))));
     const partsBase = partLines.reduce((s, r) => s + r.qty * r.unitPrice, 0);
-    const quoteLines = ctx.quotes.filter((q) => !(form.partsBy === "CLIENT" && form.clientParts.includes(-q.id)));   // the customer brings it himself: not charged
+    const quoteLines = ctx.quotes.filter((q) => !(form.partsBy === "CLIENT" && (form.clientParts.includes(-q.id) || form.unusedParts.includes(-q.id))));   // the customer brings it himself: not charged
     const quotesBase = quoteLines.reduce((s, q) => s + q.quotedPrice, 0);
     const inclQ = form.includeQuotes ?? form.includeSpareParts;   // third-party quotations can be switched on / off on their own
     const labourBase = labourLines.reduce((s, r) => s + (r.amount || 0), 0);
@@ -251,9 +251,9 @@ export default function CustomerApprovalModal({ jobId, onHide, onSaved }) {
     const spct = Number(ctx.sparePercent ?? ctx.markupPercent) || 0;     // spare parts + quotations have their own %
     // the % is added to the unit price of each line: markup of a line = qty x (unit price + % - unit price)
     const lineAdj = (q, u, pc = pct) => Math.round((Number(q) || 0) * (Math.round((Number(u) || 0) * (100 + pc)) / 100 - (Number(u) || 0)) * 100) / 100;
-    const partsMkAll = partLines.reduce((s, r) => s + lineAdj(r.qty, r.unitPrice, spct), 0);
+    const partsMkAll = partLines.reduce((s, r) => s + lineAdj(r.qty, r.unitPrice, r.markupPercent ?? spct), 0);
     const quotesMkAll = quoteLines.reduce((s, q) => s + lineAdj(1, q.quotedPrice, spct), 0);
-    const labourMkAll = labourLines.reduce((s, r) => s + lineAdj(r.qty || 1, r.unitPrice ?? r.amount), 0);
+    const labourMkAll = labourLines.reduce((s, r) => s + lineAdj(r.qty || 1, r.unitPrice ?? r.amount, r.markupPercent ?? pct), 0);
     const spareMk = (form.includeSpareParts ? partsMkAll : 0) + (inclQ ? quotesMkAll : 0);
     const labourMk = form.includeLabour ? labourMkAll : 0;
     const markup = Math.round((spareMk + labourMk + form.manualItems.reduce((s, m) => s + lineAdj(1, m.amount), 0)) * 100) / 100;
@@ -263,8 +263,11 @@ export default function CustomerApprovalModal({ jobId, onHide, onSaved }) {
       spareShown: Math.round((spare + spareMk) * 100) / 100, labourAll: Math.round((labourBase + labourMkAll) * 100) / 100 };
   };
   const calc = useMemo(() => computeCalc(form), [form, ctx]); // eslint-disable-line react-hooks/exhaustive-deps
+  // third-party items we provide whose price has not been received yet: they are NOT in the estimate / invoice until Inventory enters the price
+  const unpriced = useMemo(() => (ctx?.allQuotes || []).filter((q) => q.quotedPrice == null && !(form?.partsBy === "CLIENT" && ((form.clientParts || []).includes(-q.id) || (form.unusedParts || []).includes(-q.id)))), [ctx, form]);
+  const unpricedText = unpriced.length ? `The price of ${unpriced.length} third-party item${unpriced.length === 1 ? "" : "s"} (${unpriced.map((q) => q.description).join(", ")}) is not received yet, so ${unpriced.length === 1 ? "it is" : "they are"} not included in this estimate.` : "";
   // The estimate sent to the customer BEFORE the confirmation: every repair selected in the Vehicle Job Inspection and every spare part (no agreement applied yet)
-  const fullOf = (f) => (f ? { ...f, decision: null, agreedScope: [], partsBy: null, clientParts: [], includeSpareParts: sendSel.parts, includeQuotes: sendSel.quotes, includeLabour: sendSel.labour } : f);
+  const fullOf = (f) => (f ? { ...f, decision: null, agreedScope: [], partsBy: null, clientParts: [], unusedParts: [], includeSpareParts: sendSel.parts, includeQuotes: sendSel.quotes, includeLabour: sendSel.labour } : f);
   const calcFull = useMemo(() => computeCalc(fullOf(form)), [form, ctx, sendSel]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const dirty = form && JSON.stringify(form) !== snapRef.current;
@@ -272,7 +275,7 @@ export default function CustomerApprovalModal({ jobId, onHide, onSaved }) {
     jobId, estHours: form.estHours === "" ? null : Number(form.estHours), estDays: form.estDays === "" ? null : Number(form.estDays),
     includeSpareParts: form.includeSpareParts, includeLabour: form.includeLabour, manualItems: form.manualItems,
     washOptionIds: form.washOptionIds, sentVia: form.sentVia, decision: form.decision, agreedScope: form.agreedScope,
-    extraNote: form.extraNote, partsBy: form.partsBy, clientPartsFiles: form.clientPartsFiles, clientParts: form.clientParts,
+    extraNote: form.extraNote, partsBy: form.partsBy, clientPartsFiles: form.clientPartsFiles, clientParts: form.clientParts, unusedParts: form.unusedParts,
     thirdPartyRequest: Boolean(saved?.thirdPartyRequest), thirdPartyNote: form.thirdPartyNote,
   });
   const doSave = async () => {
@@ -312,7 +315,7 @@ export default function CustomerApprovalModal({ jobId, onHide, onSaved }) {
     if (form.decision === "PARTIAL" && form.agreedScope.length === 0) return problem("Tick the repair items the customer agreed to.", "decision");
     if (!form.partsBy) return problem("Select who provides the spare parts.", "parts");
     if (form.partsBy === "CLIENT" && form.clientParts.length === 0 && form.clientPartsFiles.length === 0) return problem("Tick the spare parts the customer brings.", "parts");
-    const ok = await Swal.fire({ title: "Complete Customer Approval?", text: `${job.jobNo} moves to the next stage. This form can no longer be changed.`, icon: "question", showCancelButton: true, confirmButtonText: "Complete" });
+    const ok = await Swal.fire({ title: "Complete Customer Approval?", text: `${job.jobNo} moves to the next stage. This form can no longer be changed.${unpricedText ? `\n\n${unpricedText}` : ""}`, icon: unpricedText ? "warning" : "question", showCancelButton: true, confirmButtonText: "Complete" });
     if (!ok.isConfirmed) return;
     try {
       await doSave();
@@ -374,6 +377,28 @@ export default function CustomerApprovalModal({ jobId, onHide, onSaved }) {
     } catch (ex) { fail(ex, "Could not send."); }
   };
 
+  const remindInventoryNow = async () => {
+    if (form.clientParts.length === 0) return problem("Tick the spare parts the customer brings first.", "parts");
+    setError("");
+    try {
+      await doSave();
+      const r = await remindInventory({ jobId }).unwrap();
+      Swal.fire({ title: "Reminder sent", text: r.notified > 0 ? `Logistic and Spare parts division (${r.notified} user${r.notified === 1 ? "" : "s"}) got the notification.` : "No user with the Inventory & Spare Parts privilege was found.", icon: r.notified > 0 ? "success" : "warning", timer: r.notified > 0 ? 2000 : undefined, showConfirmButton: r.notified === 0 });
+    } catch (ex) { fail(ex, "Could not send the reminder."); }
+  };
+  const remindCustomerNow = async () => {
+    if (form.clientParts.length === 0) return problem("Tick the spare parts the customer brings first.", "parts");
+    setError("");
+    try {
+      await doSave();
+      const phone = await askPhone("Send the reminder to bring the spare parts");
+      if (phone === null) return;
+      const r = await remindCustomer({ jobId, phone }).unwrap();
+      if (r.sms?.sent) Swal.fire({ title: "Message sent", text: r.sms.to ? `The reminder was sent to ${r.sms.to}` : "The customer got the reminder.", icon: "success", timer: 2000, showConfirmButton: false });
+      else Swal.fire({ title: "Message not sent", text: r.sms?.error || "Could not send the message.", icon: "error" });
+    } catch (ex) { fail(ex, "Could not send."); }
+  };
+
   // ---- The spare parts report (the parts the customer brings): same look as the estimate; downloaded as a PDF ----
   const downloadPartsReport = async () => {
     const chosen = selParts.filter((p) => form.clientParts.includes(p.id));
@@ -382,7 +407,7 @@ export default function CustomerApprovalModal({ jobId, onHide, onSaved }) {
     const today = new Date().toLocaleDateString(undefined, { day: "2-digit", month: "short", year: "numeric" });
     const R = 'style="text-align:right"';
     const qty = chosen.reduce((t, p) => t + (Number(p.qty) || 0), 0);
-    const html = `<!doctype html><html><head><meta charset="utf-8"><title>Spare parts report ${esc(job.jobNo)}</title><style>${DOC_CSS}</style></head><body><div class="page">
+    const html = `<!doctype html><html><head><meta charset="utf-8"><title>Spare parts report ${esc(job.jobNo)}</title><style>${DOC_CSS}</style><style>${pageCss(`Spare parts · ${job.jobNo}${job.regNo ? ` · ${job.regNo}` : ""}`)}</style></head><body><div class="page">
 <div class="top">
   <div style="display:flex;align-items:center;gap:12px"><img src="${logo}" alt="" onerror="this.style.display='none'"/><div class="brandname" style="min-width:0">${esc(company.name)}</div></div>
   <div class="doc"><div class="t">Spare parts report</div><div class="s">Parts provided by the customer</div></div>
@@ -397,8 +422,10 @@ export default function CustomerApprovalModal({ jobId, onHide, onSaved }) {
 <h2>Spare parts to bring</h2>
 <table><thead><tr><th class="c" style="color:#fff">#</th><th>Spare part</th><th ${R}>Qty</th></tr></thead><tbody>${chosen.map((p, n) => `<tr><td class="c">${n + 1}</td><td><b>${esc(p.name)}</b></td><td ${R}><b>${p.qty}</b></td></tr>`).join("")}</tbody></table>
 <div class="sum"><div class="g"><span>${chosen.length} item(s)</span><span>Total qty ${qty}</span></div></div>
+<div class="end">
 <div class="sign"><div>Prepared by</div><div>Customer</div></div>
 <div class="foot">${esc(company.name)} · Thank you for choosing us</div>
+</div>
 </div></body></html>`;
     setPartsBusy(true);
     try { await savePdf(html, `Spare-parts-${job.jobNo}`); } finally { setPartsBusy(false); }
@@ -425,31 +452,31 @@ export default function CustomerApprovalModal({ jobId, onHide, onSaved }) {
     // only what the customer agreed: the ticked repair items ("Agreed scope only"), and not the spare parts the customer brings himself
     const keyOf = (l) => l.repairType || l.description;
     const ownParts = F.partsBy === "CLIENT" ? selParts.filter((p) => F.clientParts.includes(p.id)) : [];
-    const docParts = ctx.parts.filter((p) => !ownParts.includes(p));
-    const docQuotes = ctx.quotes.filter((q) => !ownParts.some((o) => o.id === -q.id));
+    const unusedIds = F.partsBy === "CLIENT" ? (F.unusedParts || []) : [];   // "Not used" items are left out of the document
+    const docParts = ctx.parts.filter((p) => !ownParts.includes(p) && !unusedIds.includes(p.id));
+    const docQuotes = ctx.quotes.filter((q) => !ownParts.some((o) => o.id === -q.id) && !unusedIds.includes(-q.id));
     const docLabour = ctx.labour.filter((l) => F.decision !== "PARTIAL" || F.agreedScope.includes(keyOf(l)));
     // prices as in the Vehicle Job Inspection: the price adjustment % is already inside each unit price
-    const adjU = (u) => Math.round((Number(u) || 0) * (100 + C.pct)) / 100;                     // repair lines
-    const adjS = (u) => Math.round((Number(u) || 0) * (100 + (C.spct ?? C.pct))) / 100;        // spare parts / quotations
+    const adjU = (u, own) => Math.round((Number(u) || 0) * (100 + (own ?? C.pct))) / 100;                     // repair lines
+    const adjS = (u, own) => Math.round((Number(u) || 0) * (100 + (own ?? C.spct ?? C.pct))) / 100;        // spare parts / quotations
     const WC = '<b style="color:#15803d">Warranty claim</b>';
     const inclQ = F.includeQuotes ?? F.includeSpareParts;   // third-party quotations: only when selected
     const partRows = [
-      ...(F.includeSpareParts ? docParts : []).map((p, n) => `<tr><td class="c">${n + 1}</td><td><b>${esc(p.name)}</b></td><td>${esc(p.brand || "-")}</td><td ${R}>${p.qty}</td><td ${R}>${p.warrantyClaim ? `<s>${money(adjS(p.unitPrice))}</s>` : money(adjS(p.unitPrice))}</td><td ${R}>${p.warrantyClaim ? WC : `<b>${money(p.qty * adjU(p.unitPrice))}</b>`}</td></tr>`),
+      ...(F.includeSpareParts ? docParts : []).map((p, n) => `<tr><td class="c">${n + 1}</td><td><b>${esc(p.name)}</b></td><td>${esc(p.brand || "-")}</td><td ${R}>${p.qty}</td><td ${R}>${p.warrantyClaim ? `<s>${money(adjS(p.unitPrice, p.markupPercent))}</s>` : money(adjS(p.unitPrice, p.markupPercent))}</td><td ${R}>${p.warrantyClaim ? WC : `<b>${money(p.qty * adjS(p.unitPrice, p.markupPercent))}</b>`}</td></tr>`),
       ...(inclQ ? docQuotes : []).map((q, n) => `<tr><td class="c">${(F.includeSpareParts ? docParts.length : 0) + n + 1}</td><td><b>${esc(q.description)}</b> (third party)</td><td>-</td><td ${R}>1</td><td ${R}>${money(adjS(q.quotedPrice))}</td><td ${R}><b>${money(adjS(q.quotedPrice))}</b></td></tr>`),
     ].join("");
     const labourRows = [
-      ...(F.includeLabour ? docLabour.map((l) => `<tr><td>${esc(l.description)}${(l.qty || 1) > 1 ? ` × ${l.qty}` : ""}</td><td ${R}>${l.warrantyClaim ? WC : money((l.qty || 1) * adjU(l.unitPrice ?? l.amount))}</td></tr>`) : []),
+      ...(F.includeLabour ? docLabour.map((l) => `<tr><td>${esc(l.description)}${(l.qty || 1) > 1 ? ` × ${l.qty}` : ""}</td><td ${R}>${l.warrantyClaim ? WC : money((l.qty || 1) * adjU(l.unitPrice ?? l.amount, l.markupPercent))}</td></tr>`) : []),
       ...F.manualItems.map((m) => `<tr><td>${esc(m.description)}</td><td ${R}>${money(m.amount)}</td></tr>`),
     ].join("");
     const time = (full && !sendSel.time) ? "-" : (fmtTime(F.estHours, F.estDays) || "-");
     // company address / phone / email under the company name, and the vehicle details of the job
     const coLines = [company.address, [company.phone, company.email].filter(Boolean).join("  ·  "), company.website].filter(Boolean).map((x) => esc(x).replace(/\n/g, "<br/>")).join("<br/>");
     const vehRows = [
-      ["Vehicle no", job.regNo], ["Chassis no", job.chassisNo], ["Engine no", job.engineNo],
-      ["Year", job.yearOfManufacture], ["Colour", job.colour], ["Mileage", job.mileageKm ? `${Number(job.mileageKm).toLocaleString()} km` : ""], ["Tyre size", job.tyreSize],
+      ["Vehicle no", job.regNo], ["Mileage", job.mileageKm ? `${Number(job.mileageKm).toLocaleString()} km` : ""],   // the estimate shows only the vehicle number and the mileage
     ].filter(([, v]) => v !== null && v !== undefined && String(v).trim() !== "")
       .map(([k, v]) => `<span>${k}</span><b>${esc(String(v))}</b>`).join("");
-    const html = `<!doctype html><html><head><meta charset="utf-8"><title>Estimate ${esc(job.jobNo)}</title><style>${DOC_CSS}</style></head><body><div class="page">
+    const html = `<!doctype html><html><head><meta charset="utf-8"><title>Estimate ${esc(job.jobNo)}</title><style>${DOC_CSS}</style><style>${pageCss(`Estimate ${job.jobNo}${job.regNo ? ` · ${job.regNo}` : ""}`)}</style></head><body><div class="page">
 <div class="top">
   <div style="display:flex;align-items:center;gap:12px"><img src="${logo}" alt="" onerror="this.style.display='none'"/><div style="min-width:0"><div class="brandname">${esc(company.name)}</div>${coLines ? `<div class="co">${coLines}</div>` : ""}</div></div>
   <div class="doc"><div class="t">Estimate</div><div class="s">Repair estimation</div>
@@ -467,8 +494,10 @@ ${labourRows ? `<h2>Repair &amp; labour</h2>${F.includeLabour && ctx.rootCauses.
 ${washSel.length ? `<h2>Wash</h2><table><thead><tr><th>Wash type</th><th ${R}>Price</th></tr></thead><tbody>${washSel.map((o) => `<tr><td>${esc(o.group ? `${o.group} > ${o.name}` : o.name)}</td><td ${R}>${money(o.price)}</td></tr>`).join("")}</tbody></table>` : ""}
 <div class="sum"><div><span>Spare parts</span><b>${money(C.spareShown)}</b></div><div><span>Cost for repair</span><b>${money((F.includeLabour ? C.labourAll : 0) + C.manual)}</b></div>${C.wash > 0 ? `<div><span>Wash</span><b>${money(C.wash)}</b></div>` : ""}<div class="g"><span>Estimated total</span><span>${money(C.total)}</span></div></div>
 ${termsHtml(termsData?.terms?.estimate)}
+<div class="end">
 <div class="sign"><div>Prepared by</div><div>Customer approval</div></div>
 <div class="foot">${esc(company.name)} · Thank you for choosing us</div>
+</div>
 </div>
 </body></html>`;
     return html;
@@ -490,6 +519,10 @@ ${termsHtml(termsData?.terms?.estimate)}
   const sendEstimateSms = async (full = false) => {
     const tot = full ? calcFull.total : calc.total;
     if (!(tot > 0)) return Swal.fire({ title: "Nothing to send", text: "The estimate total is Rs. 0.00.", icon: "info" });
+    if (unpricedText) {
+      const w = await Swal.fire({ title: "Some prices are missing", text: `${unpricedText} Send the estimate anyway?`, icon: "warning", showCancelButton: true, confirmButtonText: "Send anyway", cancelButtonText: "Wait for the prices" });
+      if (!w.isConfirmed) return;
+    }
     const phone = await askPhone(`Send the estimate (${money(tot)}) by SMS`);
     if (phone === null) return;
     setSmsBusy(true);
@@ -539,52 +572,87 @@ ${termsHtml(termsData?.terms?.estimate)}
           <div><div className="small text-muted">Customer</div><div className="fw-bold">{job.customerName}</div></div>
           <div className="ms-auto text-end"><div className="small text-muted">Estimated total</div><div className="fs-5 fw-bold" style={{ color: "#c8102e" }}>{money(calc.total)}</div></div>
         </div>
+        {!saved.completedAt && unpriced.length > 0 && (
+          <Alert variant="warning" className="py-2 d-flex align-items-start gap-2">
+            <Icon icon="mdi:tag-alert-outline" width="20" height="20" className="flex-shrink-0 mt-1" />
+            <div>
+              <b>Price not received for {unpriced.length} third-party item{unpriced.length === 1 ? "" : "s"}:</b> {unpriced.map((q) => q.description).join(", ")}.
+              <div className="small">{unpriced.length === 1 ? "It is" : "They are"} not in the estimate total yet. Inventory &amp; Spare Parts enters the price (Third-party quotations); reopen this form and send the estimate again after that.</div>
+            </div>
+          </Alert>
+        )}
         {readOnly && <Alert variant="info" className="py-2">{saved.completedAt ? "This stage is completed. The form is read only." : "This job has not reached this stage yet."}</Alert>}
 
         {/* a. Estimated time */}
         <Card anchor="time" title="Estimated Time of Repair" icon="mdi:timer-outline" color="#0891b2" hint="Including spare parts availability"
           done={Boolean(form.estHours || form.estDays)} summary={form.estHours || form.estDays ? fmtTime(form.estHours, form.estDays) : null}>
           <style>{`
-            .ts-box { background: #fafafa; border: 1.5px solid #e3e3e6; border-radius: 14px; padding: 12px 14px; height: 100%; }
-            .ts-label { font-weight: 700; color: #111; display: flex; align-items: center; gap: 6px; margin-bottom: 8px; }
-            .ts-label svg { color: #c8102e; }
-            .ts-row { display: flex; align-items: stretch; gap: 8px; }
-            .ts-btn { width: 52px; min-height: 52px; border-radius: 12px; border: 0; color: #fff; background: linear-gradient(135deg,#000000 0%,#1c1c1c 50%,#3d3d3d 100%); box-shadow: inset 0 -3px 0 #c8102e; display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; }
-            .ts-btn:disabled { opacity: .35; }
-            .ts-btn:active:not(:disabled) { transform: scale(.95); }
-            .ts-val { flex: 1; min-width: 0; display: flex; align-items: baseline; justify-content: center; gap: 6px; background: #fff; border: 1.5px solid #c4c4ca; border-radius: 12px; padding: 0 10px; }
-            .ts-val:focus-within { border-color: #c8102e; box-shadow: 0 0 0 4px rgba(200,16,46,.15); }
-            .ts-val input { width: 100%; min-width: 0; border: 0; outline: 0; background: transparent; text-align: right; font-size: 1.7rem; font-weight: 800; color: #111; padding: 6px 0; -moz-appearance: textfield; }
-            .ts-val input::-webkit-outer-spin-button, .ts-val input::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
-            .ts-val span { font-weight: 700; color: #c8102e; text-transform: uppercase; font-size: .8rem; letter-spacing: .05em; }
-            .ts-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
-            .ts-chip { min-width: 44px; min-height: 36px; padding: 0 12px; border-radius: 999px; border: 1.5px solid #c4c4ca; background: #fff; color: #111; font-weight: 700; font-size: .9rem; }
-            .ts-chip:hover:not(:disabled) { border-color: #111; }
-            .ts-chip.on { background: #c8102e; border-color: #c8102e; color: #fff; }
-            .ts-chip.clr { margin-left: auto; color: #6b7280; font-weight: 600; border-style: dashed; }
-            @media (max-width: 575.98px) {
-              .ts-box { padding: 10px; }
-              .ts-btn { width: 46px; min-height: 48px; }
-              .ts-val input { font-size: 1.45rem; }
-              .ts-chip { min-height: 40px; }
-            }
-            .ts-total { margin-top: 12px; display: inline-flex; align-items: center; gap: 8px; background: #111; color: #fff; border-radius: 10px; padding: 6px 14px; font-weight: 700; box-shadow: inset 4px 0 0 #c8102e; }
+            .et { border: 1px solid #e5e7eb; border-radius: 16px; background: #fff; overflow: hidden; }
+            .et-top { display: flex; align-items: center; gap: 14px; padding: 14px 18px; background: #111; color: #fff; box-shadow: inset 4px 0 0 #c8102e; }
+            .et-top .ic { width: 40px; height: 40px; border-radius: 12px; background: rgba(255,255,255,.1); display: grid; place-items: center; flex: none; }
+            .et-top .tx { flex: 1; min-width: 0; }
+            .et-top small { display: block; color: rgba(255,255,255,.62); font-size: .7rem; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; }
+            .et-top b { display: block; font-size: 1.55rem; line-height: 1.15; font-weight: 800; letter-spacing: -.01em; overflow-wrap: anywhere; }
+            .et-top b.empty { color: rgba(255,255,255,.45); font-size: 1.15rem; font-weight: 600; }
+            .et-clear { flex: none; min-height: 36px; padding: 0 12px; border-radius: 10px; border: 1px solid rgba(255,255,255,.28); background: transparent; color: #fff; font-weight: 600; font-size: .82rem; }
+            .et-clear:hover:not(:disabled) { background: rgba(255,255,255,.12); } .et-clear:disabled { opacity: .35; }
+            .et-main { padding: 16px 18px 18px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
+            .et-sec { font-size: .72rem; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: #6b7280; margin-bottom: 8px; }
+            .et-presets { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 4px; scrollbar-width: thin; }
+            .et-preset { flex: none; min-height: 40px; padding: 0 16px; border-radius: 999px; border: 1px solid #d1d5db; background: #fff; color: #111827; font-weight: 600; font-size: .88rem; white-space: nowrap; }
+            .et-preset:hover { border-color: #111827; } .et-preset.on { background: #111827; border-color: #111827; color: #fff; }
+            .et-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+            .et-unit { min-width: 0; }
+            .et-ulabel { display: flex; align-items: center; gap: 6px; font-size: .78rem; font-weight: 600; color: #374151; margin-bottom: 6px; } .et-ulabel svg { color: #6b7280; }
+            .et-pill { display: flex; align-items: center; border: 1px solid #d1d5db; border-radius: 12px; background: #fff; padding: 3px; gap: 2px; }
+            .et-pill:focus-within { border-color: #111827; box-shadow: 0 0 0 3px rgba(17,24,39,.12); }
+            .et-btn { width: 44px; height: 52px; flex: none; border: 0; border-radius: 9px; background: #f3f4f6; color: #111827; display: grid; place-items: center; }
+            .et-btn:hover:not(:disabled) { background: #111827; color: #fff; } .et-btn:active:not(:disabled) { transform: scale(.95); } .et-btn:disabled { opacity: .35; }
+            .et-val { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; line-height: 1.1; padding: 2px 0; }
+            .et-val input { width: 100%; min-width: 0; border: 0; outline: 0; background: transparent; text-align: center; font-size: 1.45rem; font-weight: 800; color: #111827; padding: 0; -moz-appearance: textfield; }
+            .et-val input::placeholder { color: #cbd5e1; }
+            .et-val input::-webkit-outer-spin-button, .et-val input::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+            .et-val span { font-size: .66rem; font-weight: 700; color: #6b7280; text-transform: uppercase; letter-spacing: .06em; }
+            @media (max-width: 575px) { .et-top { padding: 12px 14px; } .et-top b { font-size: 1.35rem; } .et-main { padding: 14px; } .et-grid { grid-template-columns: minmax(0, 1fr); } .et-btn { width: 48px; height: 54px; } }
           `}</style>
-          <div className="row g-3">
-            <div className="col-12 col-lg-4">
-              <TimeStepper label="Days" unit="Days" icon="mdi:calendar-clock-outline" step={1} quick={[1, 2, 3, 5, 7, 10]} disabled={readOnly} value={form.estDays} onChange={(v) => set({ estDays: v })} />
-            </div>
-            <div className="col-12 col-lg-4">
-              <TimeStepper label="Hours" unit="Hrs" icon="mdi:clock-outline" step={1} quick={[1, 2, 3, 4, 6, 8]} disabled={readOnly} value={splitHM(form.estHours)[0] || ""} onChange={(v) => set({ estHours: joinHM(Math.floor(Number(v) || 0), splitHM(form.estHours)[1]) })} />
-            </div>
-            <div className="col-12 col-lg-4">
-              <TimeStepper label="Minutes" unit="Min" icon="mdi:timer-outline" step={5} quick={[10, 15, 30, 45]} disabled={readOnly} value={splitHM(form.estHours)[1] || ""}
-                onChange={(v) => { let m = Math.floor(Number(v) || 0); let [h] = splitHM(form.estHours); if (m >= 60) { h += Math.floor(m / 60); m %= 60; } set({ estHours: joinHM(h, m) }); }} />
-            </div>
-          </div>
-          {(Number(form.estHours) > 0 || Number(form.estDays) > 0) && (
-            <div className="ts-total"><Icon icon="mdi:timer-sand" width="20" height="20" /> Estimated repair time: {fmtTime(form.estHours, form.estDays).replace(/ (?=\d+ (Hrs|Min))/g, " + ")}</div>
-          )}
+          {(() => {
+            const [hh, mm] = splitHM(form.estHours); const dd = Number(form.estDays) || 0;
+            const has = hh > 0 || mm > 0 || dd > 0;
+            const presets = [["30 min", 0, 0, 30], ["1 hr", 0, 1, 0], ["2 hrs", 0, 2, 0], ["Half day", 0, 4, 0], ["1 day", 1, 0, 0], ["2 days", 2, 0, 0], ["3 days", 3, 0, 0], ["1 week", 7, 0, 0]];
+            const apply = (d, h, m) => set({ estDays: d ? String(d) : "", estHours: joinHM(h, m) });
+            const parts = [dd > 0 ? [dd, dd === 1 ? "day" : "days"] : null, hh > 0 ? [hh, hh === 1 ? "hr" : "hrs"] : null, mm > 0 ? [mm, "min"] : null].filter(Boolean);
+            return (
+              <div className="et">
+                <div className="et-top" aria-live="polite">
+                  <span className="ic"><Icon icon="mdi:timer-sand" width="22" height="22" /></span>
+                  <div className="tx">
+                    <small>Estimated repair time</small>
+                    {has ? <b>{parts.map(([n, u]) => `${n} ${u}`).join(" ")}</b> : <b className="empty">Choose a time below</b>}
+                  </div>
+                  {!readOnly && <button type="button" className="et-clear" disabled={!has} onClick={() => apply(0, 0, 0)}>Clear</button>}
+                </div>
+                <div className="et-main">
+                  {!readOnly && (
+                    <div>
+                      <div className="et-sec">Quick set</div>
+                      <div className="et-presets">
+                        {presets.map(([t, d, h, m]) => <button key={t} type="button" className={`et-preset ${dd === d && hh === h && mm === m ? "on" : ""}`} onClick={() => apply(d, h, m)}>{t}</button>)}
+                      </div>
+                    </div>
+                  )}
+                  <div>
+                    <div className="et-sec">{readOnly ? "Time" : "Custom"}</div>
+                    <div className="et-grid">
+                      <TimeStepper label="Days" unit="Days" icon="mdi:calendar-clock-outline" step={1} disabled={readOnly} value={form.estDays} onChange={(v) => set({ estDays: v })} />
+                      <TimeStepper label="Hours" unit="Hrs" icon="mdi:clock-outline" step={1} disabled={readOnly} value={splitHM(form.estHours)[0] || ""} onChange={(v) => set({ estHours: joinHM(Math.floor(Number(v) || 0), splitHM(form.estHours)[1]) })} />
+                      <TimeStepper label="Minutes" unit="Min" icon="mdi:timer-outline" step={5} disabled={readOnly} value={splitHM(form.estHours)[1] || ""}
+                        onChange={(v) => { let m = Math.floor(Number(v) || 0); let [h] = splitHM(form.estHours); if (m >= 60) { h += Math.floor(m / 60); m %= 60; } set({ estHours: joinHM(h, m) }); }} />
+                    </div>
+                  </div>
+                </div>
+              </div>
+            );
+          })()}
         </Card>
 
         {/* the estimate sent to the customer BEFORE the confirmation */}
@@ -764,32 +832,62 @@ ${termsHtml(termsData?.terms?.estimate)}
             <div className="mt-3 border rounded-3 p-3">
               <div className="d-flex align-items-center gap-2 mb-1">
                 <div className="fw-semibold">The customer brings the spare parts</div>
-                {!readOnly && selParts.length > 0 && (
-                  <button type="button" className="btn btn-sm btn-link ms-auto p-0 text-decoration-none fw-semibold" onClick={() => set({ clientParts: selParts.every((p) => form.clientParts.includes(p.id)) ? [] : selParts.map((p) => p.id) })}>
-                    {selParts.every((p) => form.clientParts.includes(p.id)) ? "Clear all" : "Select all"}
-                  </button>
-                )}
               </div>
-              <div className="small text-muted mb-2">{selParts.length > 0 ? "Tick the spare parts and third-party items (from the Vehicle Job Inspection) that the customer provides." : "No spare parts were added in the Vehicle Job Inspection."}</div>
-              <div className="d-flex flex-column gap-2 mb-3">
-                {selParts.map((p) => {
-                  const on = form.clientParts.includes(p.id);
-                  return (
-                    <button key={p.id} type="button" role="checkbox" aria-checked={on} disabled={readOnly} onClick={() => set({ clientParts: on ? form.clientParts.filter((x) => x !== p.id) : [...form.clientParts, p.id] })}
-                      style={{ display: "flex", alignItems: "center", gap: 10, textAlign: "left", padding: "9px 12px", borderRadius: 12, cursor: readOnly ? "default" : "pointer",
-                        border: `1.5px solid ${on ? "#16a34a" : "#d6d9de"}`, background: on ? "#f0fdf4" : "#fff", color: on ? "#14532d" : "#374151", transition: "all .15s" }}>
-                      <span style={{ width: 22, height: 22, borderRadius: 7, display: "grid", placeItems: "center", flex: "none", border: `1.5px solid ${on ? "#16a34a" : "#c4c8cf"}`, background: on ? "#16a34a" : "#fff", color: on ? "#fff" : "transparent" }}>
-                        <Icon icon="mdi:check" width="16" height="16" />
-                      </span>
-                      <span className="flex-grow-1">
-                        <span className="fw-semibold">{p.name}</span>
-                        <span className="d-block small text-muted">{[p.brand, p.quality].filter(Boolean).join(" · ")}{p.brand || p.quality ? " · " : ""}Qty {p.qty}{p.isQuote ? " · quotation item" : ""}</span>
-                      </span>
-                      {on && <Badge bg="success">Customer provides</Badge>}
-                    </button>
-                  );
-                })}
-              </div>
+              <div className="small text-muted mb-2">{selParts.length > 0 ? "For each spare part and third-party item (from the Vehicle Job Inspection) choose: the customer provides it, we provide it, or it is not used. Only the ones we provide go to Inventory and the estimate." : "No spare parts were added in the Vehicle Job Inspection."}</div>
+              {(() => {
+                const nCus = selParts.filter((p) => form.clientParts.includes(p.id)).length;
+                const nOff = selParts.filter((p) => form.unusedParts.includes(p.id)).length;
+                const nUs = selParts.length - nCus - nOff;
+                const setAll = (st) => set({ clientParts: st === "CLIENT" ? selParts.map((p) => p.id) : [], unusedParts: st === "OFF" ? selParts.map((p) => p.id) : [] });
+                const stateOf = (p) => (form.clientParts.includes(p.id) ? "CLIENT" : form.unusedParts.includes(p.id) ? "OFF" : "US");
+                const pick = (p, st) => set({
+                  clientParts: st === "CLIENT" ? [...form.clientParts.filter((x) => x !== p.id), p.id] : form.clientParts.filter((x) => x !== p.id),
+                  unusedParts: st === "OFF" ? [...form.unusedParts.filter((x) => x !== p.id), p.id] : form.unusedParts.filter((x) => x !== p.id),
+                });
+                const OPT = [["CLIENT", "Customer provides", "#16a34a", "#f0fdf4"], ["US", "We provide", "#111827", "#f3f4f6"], ["OFF", "Not used", "#b45309", "#fffbeb"]];
+                return (
+                  <>
+                    {selParts.length > 0 && (
+                      <div className="d-flex flex-wrap align-items-center gap-2 mb-2" aria-live="polite">
+                        <Badge bg="success" className="fw-semibold">Customer provides: {nCus}</Badge>
+                        <Badge bg="dark" className="fw-semibold">We provide: {nUs}</Badge>
+                        <Badge bg="warning" text="dark" className="fw-semibold">Not used: {nOff}</Badge>
+                        {!readOnly && (
+                          <span className="ms-auto d-inline-flex flex-wrap gap-2 small">
+                            <span className="text-muted">Set all:</span>
+                            {OPT.map(([k, t]) => <button key={k} type="button" className="btn btn-link p-0 text-decoration-none fw-semibold small" style={{ minHeight: 0 }} onClick={() => setAll(k)}>{t}</button>)}
+                          </span>
+                        )}
+                      </div>
+                    )}
+                    <div className="d-flex flex-column gap-2 mb-3">
+                      {selParts.map((p) => {
+                        const st = stateOf(p);
+                        const col = OPT.find((o) => o[0] === st);
+                        return (
+                          <div key={p.id} style={{ border: `1.5px solid ${col[2]}`, background: col[3], borderRadius: 12, padding: "9px 12px", opacity: st === "OFF" ? 0.85 : 1 }}>
+                            <div className="d-flex flex-wrap align-items-center gap-2">
+                              <span className="flex-grow-1" style={{ minWidth: 160 }}>
+                                <span className="fw-semibold" style={{ textDecoration: st === "OFF" ? "line-through" : "none" }}>{p.name}</span>
+                                <span className="d-block small text-muted">{[p.brand, p.quality].filter(Boolean).join(" · ")}{p.brand || p.quality ? " · " : ""}Qty {p.qty}{p.isQuote ? (p.noPrice ? " · third-party item · price not received yet" : " · third-party item") : ""}</span>
+                              </span>
+                              <div role="radiogroup" aria-label={`Who provides ${p.name}`} className="d-inline-flex flex-wrap gap-1">
+                                {OPT.map(([k, t, c]) => (
+                                  <button key={k} type="button" role="radio" aria-checked={st === k} disabled={readOnly} onClick={() => st !== k && pick(p, k)}
+                                    style={{ minHeight: 36, padding: "0 12px", borderRadius: 999, fontWeight: 600, fontSize: ".82rem", cursor: readOnly ? "default" : "pointer", whiteSpace: "nowrap",
+                                      border: `1.5px solid ${st === k ? c : "#d1d5db"}`, background: st === k ? c : "#fff", color: st === k ? "#fff" : "#374151" }}>
+                                    {st === k && <Icon icon="mdi:check" width="14" height="14" className="me-1" />}{t}
+                                  </button>
+                                ))}
+                              </div>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </>
+                );
+              })()}
               {form.clientPartsFiles.map((f, n) => (
                 <div key={n} className="d-flex align-items-center gap-2 border-top py-1">
                   <Icon icon="mdi:paperclip" width="18" height="18" className="text-muted" />
@@ -825,7 +923,7 @@ ${termsHtml(termsData?.terms?.estimate)}
         <Card anchor="sent" title={`Total Estimate  ${money(calc.total)}`} icon="mdi:cash-multiple" color="#16a34a" done={form.sentVia.length > 0}
           summary={form.sentVia.length ? `Sent via ${VIA.filter(([k]) => form.sentVia.includes(k)).map((v) => v[1]).join(", ")}` : "Not sent to the customer yet"}
           hint={[form.decision === "PARTIAL" ? `Agreed scope: ${ctx.labour.filter((l) => form.agreedScope.includes(l.repairType || l.description)).length} of ${ctx.labour.length} repair item(s)` : form.decision === "TOTAL" ? "Total approved" : "Customer decision not selected yet",
-            form.partsBy === "CLIENT" ? `Customer provides ${form.clientParts.length} spare part(s) (not charged)` : null,
+            form.partsBy === "CLIENT" ? `Customer provides ${form.clientParts.length} · we provide ${Math.max(0, selParts.length - form.clientParts.length - form.unusedParts.length)} · not used ${form.unusedParts.length}` : null,
             (calc.pct > 0 || calc.spct > 0) ? `price adjustment: repair +${calc.pct}%, spare parts +${calc.spct}%` : null, "warranty claims not charged"].filter(Boolean).join(" · ")}>
           <style>{`
             .te-row{display:flex;flex-wrap:wrap;gap:10px;align-items:stretch}

@@ -5,7 +5,8 @@ import { Alert, Button, Modal, Spinner } from "react-bootstrap";
 import { Icon } from "@iconify/react";
 import Swal from "sweetalert2";
 import { useActivateJobMutation, useGetJobActivationQuery } from "./jobActivationApi";
-import CancelJobModal from "./CancelJobModal";   // Cancel job (reason + optional inspection fee)
+import CancelJobModal from "./CancelJobModal";
+import { useEnsureJobInvoiceMutation } from "./jobCancelApi";   // creates the job invoice when the job is activated   // Cancel job (reason + optional inspection fee)
 
 // Job Activation (the stage after "Internal Inspection - 1"): "Are you fully aware of this job?" -> Yes -> the job officially starts.
 // Props: jobId, onHide, onSaved?({ jobId, stageCompleted })
@@ -30,6 +31,7 @@ const Fact = ({ icon, label, children, wide, hot }) => (
 export default function JobActivationModal({ jobId, onHide, onSaved }) {
   const { data, isLoading, isError, error: loadError } = useGetJobActivationQuery(jobId, { skip: !jobId, refetchOnMountOrArgChange: true });
   const [activate, { isLoading: activating }] = useActivateJobMutation();
+  const [ensureInvoice] = useEnsureJobInvoiceMutation();
   const [cancelOpen, setCancelOpen] = useState(false);
   const [error, setErrorState] = useState("");
   const setError = (m) => { setErrorState(m); if (m) Swal.fire({ title: "Please check", text: m, icon: "error", confirmButtonText: "OK", confirmButtonColor: "#111" }); };
@@ -40,6 +42,7 @@ export default function JobActivationModal({ jobId, onHide, onSaved }) {
     setError("");
     try {
       const r = await activate(jobId).unwrap();
+      try { await ensureInvoice({ jobId }).unwrap(); } catch (e) { console.error("create invoice:", e); }   // the invoice is also created when it is first opened
       await Swal.fire({ title: "OFFICIALLY JOB STARTS", text: `${job.jobNo} · ${job.regNo}`, icon: "success", confirmButtonText: "OK" });
       onSaved?.({ jobId, stageCompleted: Boolean(r.stageCompleted) });
       onHide();

@@ -407,7 +407,7 @@ var im=document.images[0];if(!im||im.complete){setTimeout(go,150)}else{im.onload
                       return (
                         <tr key={`${i.id}-${i.brand}`} className={i.stockStatus === "OUT_OF_STOCK" ? "table-warning" : ""}>
                           <td className="text-muted">{letter(n)}.</td>
-                          <td>{i.name}<div><Badge bg={sv}>{st}</Badge> {i.priceSource === "MANUAL" && <Badge bg="warning" text="dark">Manual price</Badge>} {i.priceSource === "LOGISTICS" && <Badge bg="info">Updated by Logistic &amp; Stock</Badge>}</div>{i.stockStatus === "OUT_OF_STOCK" && <div className="small text-danger">Stock not available · update the price manually</div>}</td>
+                          <td>{i.name}<div><Badge bg={sv}>{st}</Badge> {!i.partId && <Badge bg="dark">Manual entry</Badge>} {i.priceSource === "MANUAL" && <Badge bg="warning" text="dark">Manual price</Badge>} {i.priceSource === "LOGISTICS" && <Badge bg="info">Updated by Logistic &amp; Stock</Badge>}</div>{i.stockStatus === "OUT_OF_STOCK" && <div className="small text-danger">Stock not available · update the price manually</div>}</td>
                           <td className="small">{i.brand || "-"}</td>
                           <td className="small">{i.quality || "-"}</td>
                           <td><FormControl size="sm" type="number" min="1" disabled={readOnly} value={live[i.id]?.qty ?? i.qty} onChange={(e) => setLiveField(i.id, "qty", e.target.value)} onBlur={() => commit(i, "qty")} /></td>
@@ -422,13 +422,13 @@ var im=document.images[0];if(!im||im.complete){setTimeout(go,150)}else{im.onload
                 {!readOnly && showManual && (
                   <div className="border rounded p-2 bg-light">
                     <div className="small fw-semibold mb-1">Add / update manually</div>
-                    <div className="row g-2">
-                      <div className="col-12 col-md-4"><FormControl size="sm" autoComplete="off" placeholder="Spare part name" value={manual.name} onChange={(e) => setManual({ ...manual, name: e.target.value })} /></div>
-                      <div className="col-6 col-md-2 d-flex gap-1"><FormSelect size="sm" value={manual.brand} onChange={(e) => setManual({ ...manual, brand: e.target.value })}><option value="">Brand</option>{brands.map((b) => <option key={b}>{b}</option>)}</FormSelect><Button size="sm" variant="outline-secondary" title="Add a brand" onClick={() => newOption("BRAND")}>+</Button></div>
-                      <div className="col-6 col-md-2"><FormSelect size="sm" value={manual.quality} onChange={(e) => setManual({ ...manual, quality: e.target.value })}>{qualities.map((b) => <option key={b}>{b}</option>)}</FormSelect></div>
-                      <div className="col-3 col-md-1"><FormControl size="sm" type="number" min="1" placeholder="Qty" value={manual.qty} onChange={(e) => setManual({ ...manual, qty: e.target.value })} /></div>
-                      <div className="col-5 col-md-2"><FormControl size="sm" type="number" min="0" step="0.01" placeholder="Price" value={manual.unitPrice} onChange={(e) => setManual({ ...manual, unitPrice: e.target.value })} /></div>
-                      <div className="col-4 col-md-1 d-grid"><Button size="sm" disabled={adding} onClick={addManual}>Add</Button></div>
+                    <div className="row g-2 align-items-end">
+                      <div className="col-12 col-md-3"><Form.Label className="small fw-semibold mb-1">Spare part name <span className="text-danger">*</span></Form.Label><FormControl size="sm" autoComplete="off" placeholder="e.g. Oil filter" value={manual.name} onChange={(e) => setManual({ ...manual, name: e.target.value })} /></div>
+                      <div className="col-6 col-md-2"><Form.Label className="small fw-semibold mb-1">Brand</Form.Label><div className="d-flex gap-1"><FormSelect size="sm" value={manual.brand} onChange={(e) => setManual({ ...manual, brand: e.target.value })}><option value="">Select brand</option>{brands.map((b) => <option key={b}>{b}</option>)}</FormSelect><Button size="sm" variant="outline-secondary" title="Add a brand" onClick={() => newOption("BRAND")}>+</Button></div></div>
+                      <div className="col-6 col-md-2"><Form.Label className="small fw-semibold mb-1">Quality</Form.Label><FormSelect size="sm" value={manual.quality} onChange={(e) => setManual({ ...manual, quality: e.target.value })}>{qualities.map((b) => <option key={b}>{b}</option>)}</FormSelect></div>
+                      <div className="col-4 col-md-1"><Form.Label className="small fw-semibold mb-1">Qty</Form.Label><FormControl size="sm" type="number" min="1" placeholder="1" value={manual.qty} onChange={(e) => setManual({ ...manual, qty: e.target.value })} /></div>
+                      <div className="col-8 col-md-2"><Form.Label className="small fw-semibold mb-1">Unit price (Rs.)</Form.Label><FormControl size="sm" type="number" min="0" step="0.01" placeholder="0.00" value={manual.unitPrice} onChange={(e) => setManual({ ...manual, unitPrice: e.target.value })} /></div>
+                      <div className="col-12 col-md-2 d-grid"><Button size="sm" disabled={adding} onClick={addManual}><Icon icon="mdi:plus" width="16" height="16" /> Add item</Button></div>
                     </div>
                   </div>
                 )}

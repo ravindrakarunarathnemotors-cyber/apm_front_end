@@ -11,7 +11,7 @@ import { Empty, Loader, Panel, StatusBadge, money, qtyFmt, when } from "./invent
 // Tabs in the order of the work: what needs doing now, what waits for the customer, what is finished
 const TABS = [
   { k: "action", label: "Needs action", icon: "mdi:lightning-bolt-outline", hint: "Parts to issue, quotations to price, Logistic & Stock to answer", match: (st) => st === "issue" || st === "waiting" || st === "progress" },
-  { k: "approval", label: "Awaiting approval", icon: "mdi:account-clock-outline", hint: "The customer has not approved the estimate yet", match: (st) => st === "approval" },
+  { k: "approval", label: "Awaiting approval", icon: "mdi:account-clock-outline", hint: "The customer has not approved the estimate yet", match: (st) => st === "approval" || st === "extra" },
   { k: "done", label: "Completed", icon: "mdi:check-circle-outline", hint: "Every part is issued", match: (st) => st === "done" || st === "none" },
   { k: "all", label: "All", icon: "mdi:format-list-bulleted", hint: "Every job order", match: () => true },
 ];
@@ -104,10 +104,12 @@ function PartRow({ o, l, onAct }) {
   const remaining = Math.max(0, l.qty - net);
   const toReserve = Math.max(0, remaining - l.reserved);
   const done = remaining <= 0;
+  const awaiting = l.extraStatus === "OPEN";   // its Extra Job Scope is not approved by the customer yet
   const pIss = Math.min(100, (net / Math.max(l.qty, 1)) * 100);
   const pRes = Math.min(100 - pIss, (l.reserved / Math.max(l.qty, 1)) * 100);
   let tone = "grey", label = "Manual item";
-  if (done) { tone = "green"; label = "Fully issued"; }
+  if (awaiting) { tone = "wait"; label = "Awaiting approval"; }
+  else if (done) { tone = "green"; label = "Fully issued"; }
   else if (l.partId) {
     if (toReserve <= 0) { tone = "blue"; label = "Reserved"; }
     else if (l.available >= toReserve) { tone = "green"; label = "In stock"; }
@@ -116,7 +118,7 @@ function PartRow({ o, l, onAct }) {
   return (
     <div className={`pr-row tone-${tone}`}>
       <div className="pr-main">
-        <div className="pr-name">{l.name}</div>
+        <div className="pr-name">{l.name}{l.manual && <span className="badge text-bg-warning ms-2 fw-semibold" title="Typed in by hand (not from the catalog)">Manual entry</span>}</div>
         <div className="pr-sub">{[l.brand, l.quality].filter(Boolean).join(" · ") || "-"}</div>
       </div>
       <div className="pr-qty">
@@ -128,7 +130,8 @@ function PartRow({ o, l, onAct }) {
         <div className="pr-sub">{l.partId ? `${qtyFmt(l.available)} available` : "no stock record"}</div>
       </div>
       <div className="pr-price"><div className="pr-sub">Unit price</div><b>{money(l.unitPrice)}</b></div>
-      <div className="pr-act">{done && l.reserved <= 0 && net <= 0 ? null : <LineActions o={o} l={l} onAct={onAct} />}</div>
+      <div className="pr-act">{awaiting || (done && l.reserved <= 0 && net <= 0) ? null : <LineActions o={o} l={l} onAct={onAct} />}</div>
+      {awaiting && <div className="pr-note"><Icon icon="mdi:account-clock-outline" width="15" height="15" /> Issue this part after the customer approves the Extra Job Scope.</div>}
     </div>
   );
 }
@@ -136,17 +139,18 @@ function PartRow({ o, l, onAct }) {
 // Spare part orders: job list on the left, the selected job's work on the right
 const stateOf = (o) => {
   if (o.approval !== "APPROVED") return "approval";                                       // the customer has not approved yet
-  const toIssue = (o.lines || []).some((l) => l.qty - Math.max(0, l.issued - l.returned) > 0);
+  const toIssue = (o.lines || []).some((l) => l.extraStatus !== "OPEN" && l.qty - Math.max(0, l.issued - l.returned) > 0);   // parts of an unapproved Extra Job Scope are not to issue yet
   if (o.noParts && (o.lines || []).length === 0) return "none";
   if (o.linkSentAt && !o.logisticsUpdatedAt) return "waiting";                             // Logistic & Stock has not answered yet
   if (toIssue || o.pendingQuotes > 0) return "issue";                                      // approved, but the parts are not all issued yet
+  if ((o.lines || []).some((l) => l.extraStatus === "OPEN")) return "extra";               // only an Extra Job Scope the customer has not approved is left
   return (o.lines || []).length > 0 ? "done" : "progress";                                 // Completed only when every part is issued
 };
 const notApproved = (o) => o.approval !== "APPROVED";
 const ApprovalBadge = ({ o }) => (notApproved(o)
   ? <Badge bg="warning" text="dark" className="ov-appr" title="The customer has not confirmed the estimate yet">Customer not approved yet</Badge>
   : <Badge bg="success" className="ov-appr">Customer approved</Badge>);
-const STATE_TXT = { approval: "Waiting for customer approval", issue: "Waiting to issue parts", done: "Completed", none: "No parts needed", waiting: "Waiting for Logistic & Stock", progress: "In progress" };
+const STATE_TXT = { approval: "Waiting for customer approval", issue: "Waiting to issue parts", done: "Completed", extra: "Extra Job Scope awaiting approval", none: "No parts needed", waiting: "Waiting for Logistic & Stock", progress: "In progress" };
 
 export default function OrdersTab() {
   const focusJob = Number(useSearchParams().get("job")) || null;          // a notification opens this job straight away
@@ -190,7 +194,7 @@ export default function OrdersTab() {
     let ok = 0, skipped = 0;
     for (const l of job.lines) {
       const left = l.qty - (l.issued - l.returned) - l.reserved;
-      if (!l.partId || left <= 0) continue;
+      if (!l.partId || left <= 0 || l.extraStatus === "OPEN") continue;   // not for an unapproved Extra Job Scope
       try { await runAction({ jobId: job.jobId, lineId: l.id, action: "reserve", qty: Math.min(left, Math.max(0, l.available)) || undefined }).unwrap(); ok += 1; } catch (_) { skipped += 1; }
     }
     Swal.fire({ icon: ok ? "success" : "info", title: ok ? `${ok} part${ok === 1 ? "" : "s"} reserved` : "Nothing could be reserved", text: skipped ? `${skipped} part${skipped === 1 ? "" : "s"} skipped (no stock available).` : undefined });
@@ -267,7 +271,7 @@ export default function OrdersTab() {
         .ov-item .t1 { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
         .ov-plate { font-weight: 700; font-size: .74rem; letter-spacing: .04em; padding: 0 7px; border: 1.5px solid #374151; border-radius: 5px; background: #fefce8; color: #111827; }
         .ov-dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; flex: 0 0 10px; background: #94a3b8; }
-        .ov-dot.progress { background: #111827; } .ov-dot.waiting { background: #f59e0b; } .ov-dot.done { background: #16a34a; } .ov-dot.approval { background: #eab308; } .ov-dot.issue { background: #2563eb; }
+        .ov-dot.progress { background: #111827; } .ov-dot.waiting { background: #f59e0b; } .ov-dot.done { background: #16a34a; } .ov-dot.approval { background: #eab308; } .ov-dot.extra { background: #eab308; } .ov-dot.issue { background: #2563eb; }
         .ov-mini { height: 5px; background: #e5e7eb; border-radius: 999px; overflow: hidden; margin-top: 7px; } .ov-mini span { display: block; height: 100%; background: #16a34a; }
         .ov-detail { background: #fff; border: 1px solid #e5e7eb; border-radius: 14px; overflow: hidden; }
         .ov-top { padding: 16px 18px; display: flex; flex-wrap: wrap; gap: 12px 24px; justify-content: space-between; align-items: center; background: linear-gradient(135deg, #111827, #1f2937); border-bottom: 4px solid #6b7280; color: #fff; }
@@ -288,9 +292,11 @@ export default function OrdersTab() {
         .pr-name { font-weight: 600; overflow-wrap: anywhere; } .pr-sub { font-size: .76rem; color: #6b7280; }
         .pr-bar { height: 8px; background: #e5e7eb; border-radius: 999px; overflow: hidden; display: flex; } .pr-iss { background: #16a34a; } .pr-res { background: #111827; }
         .pr-nums { font-size: .8rem; margin-top: 4px; color: #374151; }
-        .pr-pill { display: inline-block; font-size: .74rem; font-weight: 600; padding: 2px 10px; border-radius: 999px; background: #f1f5f9; color: #475569; }
+        .pr-pill { display: inline-block; white-space: nowrap; font-size: .74rem; font-weight: 600; padding: 2px 10px; border-radius: 999px; background: #f1f5f9; color: #475569; }
         .pr-pill.green { background: #dcfce7; color: #166534; } .pr-pill.blue { background: #e5e7eb; color: #111827; } .pr-pill.red { background: #fef3c7; color: #92400e; }
         .pr-act { text-align: right; }
+        .pr-row.tone-wait { border-left-color: #eab308; } .pr-pill.wait { background: #fef9c3; color: #854d0e; }
+        .pr-note { grid-column: 1 / -1; display: flex; align-items: center; gap: 6px; font-size: .78rem; color: #6b7280; border-top: 1px dashed #e5e7eb; padding-top: 6px; }
         .ov-q { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 10px 12px; border: 1px solid #d1d5db; border-left: 5px solid #111827; border-radius: 10px; background: #f9fafb; margin-bottom: 8px; } .ov-q.waiting { border-color: #fde68a; border-left-color: #f59e0b; background: #fffbeb; }
         .so-actions { white-space: nowrap; } .so-more::after { display: none !important; } .so-mi { display: flex !important; align-items: center; gap: 10px; white-space: nowrap; padding: 8px 14px; } .so-mi-i { display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; flex: 0 0 20px; } .dropdown-menu { z-index: 1080; }
         @media (max-width: 991.98px) {
@@ -375,7 +381,7 @@ export default function OrdersTab() {
                         <div key={x.id} className={`ov-q ${x.status === "QUOTED" ? "" : "waiting"}`}>
                           {x.photoUrl ? <a href={x.photoUrl} target="_blank" rel="noreferrer"><img src={x.photoUrl} alt="Part" className="rounded" style={{ width: 52, height: 52, objectFit: "cover" }} /></a> : <Icon icon="mdi:image-off-outline" width="36" height="36" className="text-muted" />}
                           <div className="flex-grow-1" style={{ minWidth: 170 }}>
-                            <div>{x.description}{x.extraSeq ? <Badge bg="warning" text="dark" className="ms-2">Extra #{x.extraSeq}</Badge> : null}</div>
+                            <div>{x.description}{x.extraSeq ? <Badge bg="warning" text="dark" className="ms-2">Extra #{x.extraSeq}</Badge> : null}{x.extraStatus === "OPEN" ? <Badge bg="light" text="dark" className="ms-2 border" title="Price it so the estimate can be made. It is issued only after the customer approves.">For the estimate · not approved yet</Badge> : null}</div>
                             <small className="text-muted">Requested {when(x.createdAt)}{x.quotedNote ? ` · ${x.quotedNote}` : ""}</small>
                           </div>
                           <div className="text-end"><StatusBadge status={x.status === "QUOTED" ? "Quoted" : "Waiting for price"} />{x.quotedPrice != null && <div className="fw-bold text-success mt-1">LKR {money(x.quotedPrice)}</div>}</div>

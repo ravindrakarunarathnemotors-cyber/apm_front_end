@@ -23,4 +23,4 @@ const salesInvoiceApi = apiSlice.injectEndpoints({
   }),
 });
 
-export const { useGetSalesInvoicesQuery, useCreateSaleInvoiceMutation, useSearchSalePartsQuery, useSearchSaleCustomersQuery, useSearchSaleServicesQuery } = salesInvoiceApi;
+export const { useGetSalesInvoicesQuery, useCreateSaleInvoiceMutation, useSearchSalePartsQuery, useLazySearchSalePartsQuery, useSearchSaleCustomersQuery, useSearchSaleServicesQuery } = salesInvoiceApi;

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useMemo } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Icon } from "@iconify/react";
@@ -9,7 +9,7 @@ import { useGetJobsSummaryQuery } from "./jobsPageApi";
 import { useGetScheduledFreeInspectionsQuery } from "./freeInspectionApi";
 
 // Tab bar shared by the Jobs Dashboard (ALL) and every department page. Each tab is a link to that page.
-// Each tab shows the number of jobs still in progress; the number blinks softly, and flashes when it changes.
+// Each tab shows the number of jobs still in progress (a calm grey count, no blinking).
 // `match` = department.name in the database (used to count the jobs). ALL counts every job.
 export const JOB_TABS = [
   { href: "/job-dashboard", label: "ALL", match: null, icon: "mdi:view-dashboard-outline", color: "#475569" },
@@ -25,54 +25,25 @@ const FREE_TAB = { href: "/free-inspections", label: "Free Inspections", match: 
 const SHORT = { "Accident Repairs": "Accident", "Tyre Center": "Tyre", "Free Inspections": "Free Insp." }; // shorter labels on a phone
 
 const CSS = `
-@keyframes jt-blink { 0%,100% { opacity:1; transform:scale(1); } 50% { opacity:.55; transform:scale(1.12); } }
-@keyframes jt-flash { 0% { transform:scale(1); } 30% { transform:scale(1.55); } 100% { transform:scale(1); } }
-.jt-count { animation: jt-blink 1.6s ease-in-out infinite; }
-.jt-count.jt-changed { animation: jt-flash .7s ease-out 2, jt-blink 1.6s ease-in-out .7s infinite; }
-.jt-nav { -webkit-overflow-scrolling: touch; scrollbar-width: none; scroll-snap-type: x proximity; }
-.jt-nav::-webkit-scrollbar { display: none; }
-.jt-nav .nav-item { scroll-snap-align: start; }
-.jt-link { font-size: 17px; padding: 12px 20px; border-radius: 12px; }
-@media (max-width: 767.98px) {
-  .jt-link { font-size: 13px; padding: 7px 10px; border-radius: 10px; gap: 5px !important; }
-  .jt-link svg { width: 18px; height: 18px; }
-  .jt-count { min-width: 22px !important; height: 22px !important; font-size: 12px !important; padding: 0 6px !important; }
-}
-@media (max-width: 575.98px) {
-  /* phone: two equal tiles per row (no sideways scrolling); a last odd tile uses the full width */
-  .jt-list { display: grid !important; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px !important; }
-  .jt-list .nav-item:last-child:nth-child(odd) { grid-column: 1 / -1; }
-  .jt-list .jt-link { width: 100%; min-height: 46px; justify-content: space-between; padding: 6px 10px; }
-  .jt-list .jt-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; flex: 1 1 auto; text-align: left; }
-}
-@media (prefers-reduced-motion: reduce) { .jt-count, .jt-count.jt-changed { animation: none; } }
+.jt-nav { border-bottom: 1px solid #e5e7eb; background: #fff; border-radius: 12px 12px 0 0; padding: 0 8px; }
+.jt-list { display: flex; flex-wrap: nowrap; gap: 4px; overflow-x: auto; scrollbar-width: none; -webkit-overflow-scrolling: touch; margin: 0; padding: 0; list-style: none; }
+.jt-list::-webkit-scrollbar { display: none; }
+.jt-list .nav-item { flex: 0 0 auto; }
+.jt-link { display: inline-flex; align-items: center; gap: 8px; padding: 14px 14px; font-size: .92rem; font-weight: 500; color: #6b7280 !important; background: transparent !important; border: 0 !important; border-bottom: 2px solid transparent !important; border-radius: 0 !important; margin-bottom: -1px; white-space: nowrap; text-decoration: none; transition: color .15s, border-color .15s; }
+.jt-link:hover, .jt-link:focus { color: #111827 !important; background: #f3f4f6 !important; border-bottom-color: #d1d5db !important; }
+.jt-link:hover .jt-ico { color: #4b5563; }
+.jt-link.on:hover .jt-ico { color: #c8102e; }
+.jt-link.on:hover { border-bottom-color: #c8102e !important; }
+.jt-link.on { color: #111827 !important; font-weight: 600; border-bottom-color: #c8102e !important; }
+.jt-link .jt-ico { color: #9ca3af; }
+.jt-link.on .jt-ico { color: #c8102e; }
+.jt-count { min-width: 24px; height: 22px; padding: 0 7px; font-size: .75rem; font-weight: 600; background: #f3f4f6; color: #4b5563; border-radius: 999px; display: inline-flex; align-items: center; justify-content: center; }
+.jt-link.on .jt-count { background: #111827; color: #fff; }
+@media (max-width: 767.98px) { .jt-link { padding: 12px 10px; font-size: .85rem; gap: 6px; min-height: 46px; } .jt-link .jt-ico { width: 18px; height: 18px; } }
 `;
 
-function Count({ value, light }) {
-  const prev = useRef(value);
-  const [changed, setChanged] = useState(false);
-  useEffect(() => {
-    if (prev.current !== value) {
-      prev.current = value;
-      setChanged(true);
-      const t = setTimeout(() => setChanged(false), 2500);
-      return () => clearTimeout(t);
-    }
-    return undefined;
-  }, [value]);
-  return (
-    <span
-      className={`jt-count ${changed ? "jt-changed" : ""} d-inline-flex align-items-center justify-content-center rounded-pill fw-bold`}
-      style={{
-        minWidth: 26, height: 26, padding: "0 8px", fontSize: 14,
-        backgroundColor: light ? "#fff" : "#dc2626", color: light ? "#111827" : "#fff",
-        animationPlayState: value > 0 ? "running" : "paused",
-      }}
-      title={`${value} job${value === 1 ? "" : "s"} in progress`}
-    >
-      {value}
-    </span>
-  );
+function Count({ value }) {
+  return <span className="jt-count" title={`${value} job${value === 1 ? "" : "s"} in progress`}>{value}</span>;
 }
 
 export default function JobsTabs() {
@@ -103,25 +74,16 @@ export default function JobsTabs() {
   return (
     <nav className="jt-nav mb-3" aria-label="Departments">
       <style>{CSS}</style>
-      <ul className="jt-list nav nav-pills flex-wrap gap-2 pb-1 mb-0">
+      <ul className="jt-list nav">
         {tabs.map((t, i) => {
           const active = pathname === t.href || pathname.startsWith(`${t.href}/`);
           return (
             <li className="nav-item" key={t.href}>
-              <Link
-                href={t.href}
-                className="jt-link nav-link d-inline-flex align-items-center gap-2 fw-semibold border shadow-sm"
-                aria-current={active ? "page" : undefined}
-                style={{
-                  ...(active
-                    ? { background: "linear-gradient(135deg,#000000 0%,#1c1c1c 50%,#3d3d3d 100%)", borderColor: "#000", color: "#fff", boxShadow: `inset 0 -4px 0 ${t.href === "/job-dashboard" ? "#c8102e" : t.color}` }
-                    : { color: t.color, backgroundColor: "#fff" }),
-                }}
-              >
-                <Icon icon={t.icon} width="24" height="24" />
+              <Link href={t.href} className={`jt-link nav-link ${active ? "on" : ""}`} aria-current={active ? "page" : undefined}>
+                <Icon icon={t.icon} width="20" height="20" className="jt-ico" />
                 <span className="d-none d-md-inline">{t.label}</span>
-                <span className="d-md-none jt-label">{SHORT[t.label] || t.label}</span>
-                <Count value={counts[i]} light={active} />
+                <span className="d-md-none">{SHORT[t.label] || t.label}</span>
+                <Count value={counts[i]} />
               </Link>
             </li>
           );

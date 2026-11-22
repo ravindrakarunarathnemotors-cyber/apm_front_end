@@ -1,13 +1,15 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Alert, Badge, Button, Form, Modal, Spinner } from "react-bootstrap";
 import { Icon } from "@iconify/react";
 import Swal from "sweetalert2";
 import { printHtml, savePdf } from "./estimatePdf";
+import ReturnModal from "./ReturnModal";
+import ItemFinder from "./ItemFinder";   // search the spare parts / repairs when adding an item
 import {
   useAddInvoiceLineMutation, useAddInvoicePaymentMutation, useDeleteInvoiceLineMutation, useGetInvoiceQuery,
-  useUpdateInvoiceMutation, useVoidInvoicePaymentMutation, useSetInvoiceLineDiscountMutation,
+  useUpdateInvoiceMutation, useVoidInvoicePaymentMutation, useSetInvoiceLineDiscountMutation, useGetInvoiceAuditQuery,
 } from "./invoiceApi";
 
 // Invoice of a job (created when the Customer Approval stage is completed): lines, discount, VAT, payments (all methods).
@@ -15,11 +17,14 @@ import {
 //   discount, VAT, extra lines and payments are handled by the Account department, which opens it with editable)
 const money = (n) => `Rs. ${Number(n || 0).toLocaleString("en-LK", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-const METHOD = { CASH: "Cash", CARD: "Card", BANK_TRANSFER: "Bank transfer", CHEQUE: "Cheque", ONLINE: "Online payment", MOBILE_WALLET: "Mobile wallet", CREDIT: "Credit (on account)" };
+const METHOD = { CASH: "Cash", CARD: "Card", BANK_TRANSFER: "Bank transfer", CHEQUE: "Cheque", ONLINE: "Online payment", MOBILE_WALLET: "Mobile wallet", CREDIT: "Credit (on account)", EXCHANGE: "Exchange credit" };
 const METHOD_SHORT = { BANK_TRANSFER: "Bank", ONLINE: "Online", MOBILE_WALLET: "Wallet", CREDIT: "Credit" };
-const METHOD_ICON = { CASH: "mdi:cash", CARD: "mdi:credit-card-outline", BANK_TRANSFER: "mdi:bank-outline", CHEQUE: "mdi:checkbook", ONLINE: "mdi:web", MOBILE_WALLET: "mdi:cellphone-nfc", CREDIT: "mdi:account-clock-outline" };
+const METHOD_ICON = { CASH: "mdi:cash", CARD: "mdi:credit-card-outline", BANK_TRANSFER: "mdi:bank-outline", CHEQUE: "mdi:checkbook", ONLINE: "mdi:web", MOBILE_WALLET: "mdi:cellphone-nfc", CREDIT: "mdi:account-clock-outline", EXCHANGE: "mdi:swap-horizontal" };
 const STATUS = { UNPAID: ["Unpaid", "danger"], PARTIAL: ["Partly paid", "warning"], PAID: ["Paid", "success"], CANCELLED: ["Cancelled", "secondary"] };
 const today = () => new Date().toISOString().slice(0, 10);
+const addDays = (d, n) => { const x = new Date(`${d}T00:00:00`); x.setDate(x.getDate() + n); return `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, "0")}-${String(x.getDate()).padStart(2, "0")}`; };
+const dateText = (d) => (d ? new Date(`${d}T00:00:00`).toLocaleDateString(undefined, { day: "2-digit", month: "short", year: "numeric" }) : "");
+const TERMS = [["7", "7 days"], ["14", "14 days"], ["30", "30 days"], ["60", "60 days"], ["custom", "Pick a date"]];
 
 const DOC_CSS = `*{box-sizing:border-box}body{margin:0;font-family:"Segoe UI",Arial,Helvetica,sans-serif;color:#1a1a1a;font-size:12px;background:#fff}.page{padding:30px 36px;position:relative}
 .top{display:flex;justify-content:space-between;align-items:flex-start;gap:20px}.brand{display:flex;gap:14px;align-items:center}.brand img{height:62px;width:auto}.brandname{font-size:19px;font-weight:800;letter-spacing:.04em}.brandsub{font-size:11px;color:#555;line-height:1.5;margin-top:2px}
@@ -83,6 +88,28 @@ textarea.iv-in { height: auto; padding: 10px 12px; width: 100%; resize: vertical
 .iv-disc-in { display: flex; width: 100%; border: 1px solid #cbd5e1; border-radius: 9px; overflow: hidden; background: #fff; } .iv-disc.compact .iv-disc-in { height: 32px; }
 .iv-disc-in input { flex: 1 1 auto; min-width: 0; width: 100%; border: 0; outline: 0; padding: 0 8px; text-align: right; font-size: .88rem; background: transparent; } .iv-disc-in input:disabled { background: #f1f5f9; }
 .iv-seg { display: inline-flex; border-left: 1px solid #cbd5e1; background: #f1f5f9; } .iv-seg button { border: 0; background: transparent; padding: 0 9px; font-size: .74rem; font-weight: 700; color: #64748b; cursor: pointer; } .iv-seg button.on { background: #0f172a; color: #fff; } .iv-seg button:disabled { cursor: not-allowed; opacity: .6; }
+.pf-top { display: flex; justify-content: space-between; align-items: baseline; padding: 0 2px 8px; color: #475569; font-size: .85rem; } .pf-top b { font-size: 1.15rem; color: #0f172a; font-variant-numeric: tabular-nums; }
+.pf-creditbox { margin-top: 10px; padding: 10px 12px 12px; border: 1px dashed #7c3aed; border-radius: 12px; background: #faf5ff; }
+.pf-terms { display: flex; flex-wrap: wrap; gap: 6px; } .pf-terms button { border: 1.5px solid #c4b5fd; background: #fff; border-radius: 999px; padding: 5px 14px; font-size: .8rem; font-weight: 700; color: #4c1d95; } .pf-terms button.on { background: #5b21b6; border-color: #5b21b6; color: #fff; }
+.pf-duebar { display: flex; justify-content: space-between; align-items: center; margin: 10px 0 2px; padding: 8px 12px; border-radius: 10px; background: #ede9fe; color: #3b0764; } .pf-duebar b { font-variant-numeric: tabular-nums; }
+.pf-credit { display: flex; gap: 8px; align-items: flex-start; margin: 0 0 10px; padding: 8px 12px; border-radius: 10px; background: #ede9fe; color: #4c1d95; font-size: .82rem; }
+.pf-extra { margin-top: 12px; padding-top: 12px; border-top: 1px dashed #94a3b8; }
+.pf-row { border: 1px solid #e2e8f0; border-radius: 14px; padding: 12px; margin-bottom: 10px; background: #fff; }
+.pf-rowhead { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; } .pf-no { font-size: .72rem; font-weight: 800; text-transform: uppercase; letter-spacing: .07em; color: #64748b; }
+.pf-rm { border: 0; background: #f1f5f9; border-radius: 8px; width: 28px; height: 28px; display: inline-flex; align-items: center; justify-content: center; color: #475569; } .pf-rm:hover { background: #fee2e2; color: #b91c1c; }
+.pf-methods { display: grid; grid-template-columns: repeat(auto-fill, minmax(86px, 1fr)); gap: 6px; margin-bottom: 10px; }
+.pf-methods button { display: flex; align-items: center; justify-content: center; gap: 6px; min-height: 42px; padding: 0 8px; border: 1.5px solid #cbd5e1; border-radius: 11px; background: #fff; color: #334155; font-size: .8rem; font-weight: 700; cursor: pointer; }
+.pf-methods button:hover:not(:disabled) { border-color: #0f172a; } .pf-methods button.on { background: #0f172a; border-color: #0f172a; color: #fff; } .pf-methods button:disabled { opacity: .35; cursor: not-allowed; }
+.pf-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
+.pf-cashrow { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 8px; } .pf-change { margin-left: auto; font-weight: 800; color: #15803d; } .pf-change.short { color: #b91c1c; }
+.pf-add { width: 100%; display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; border: 1.5px dashed #94a3b8; border-radius: 12px; background: #f8fafc; color: #334155; font-weight: 700; } .pf-add:hover { border-color: #0f172a; background: #fff; }
+.pf-sum { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 12px; padding: 10px 14px; border-radius: 12px; background: #f1f5f9; } .pf-sum span { display: block; font-size: .7rem; text-transform: uppercase; letter-spacing: .06em; color: #64748b; } .pf-sum b { font-variant-numeric: tabular-nums; }
+.pf-sum.done { background: #dcfce7; } .pf-sum.done b { color: #166534; } .pf-sum.bad { background: #fee2e2; } .pf-sum.bad b { color: #991b1b; font-size: .85rem; }
+.iv-split { margin-top: 8px; padding: 8px 10px; border: 1px dashed #d97706; background: #fffbeb; border-radius: 10px; }
+.iv-splitm { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.iv-splitm button { min-height: 36px; padding: 0 14px; border-radius: 9px; border: 1.5px solid #d6d9de; background: #fff; font-weight: 700; }
+.iv-splitm button.on { border-color: #16a34a; background: #dcfce7; color: #14532d; }
+.iv-disc-ro { display: inline-block; min-width: 40px; text-align: right; font-weight: 600; color: #4b5563; }
 .iv-disc-sub { font-size: .72rem; color: #15803d; margin-top: 2px; font-weight: 600; }
 /* ---- totals ---- */
 .iv-bottom { display: grid; grid-template-columns: minmax(0, 1fr) 380px; gap: 32px; margin-top: 22px; align-items: start; }
@@ -129,6 +156,141 @@ textarea.iv-in { height: auto; padding: 10px 12px; width: 100%; resize: vertical
 @media (max-width: 1100px) { .iv-modal.iv-full .modal-body.iv-body { overflow-y: auto; } .iv-modal.iv-full .iv-wrap { flex: 0 0 auto; } }
 `;
 
+// ---- Record a payment: one or more payment lines (e.g. cash + card). The last line fills in the rest automatically. ----
+const r2c = (n) => Math.round((Number(n) || 0) * 100) / 100;
+function PayForm({ methods: allMethods, balance, credit = 0, busy, onSubmit }) {
+  const methods = allMethods.filter((m) => m !== "CREDIT" || balance - credit > 0.001);   // nothing left to put on credit once all of it already is
+  const first = methods.includes("CASH") ? "CASH" : methods[0];
+  const fresh = () => [{ id: 1, method: first, amount: String(balance), tendered: "", reference: "", auto: false }];
+  const [rows, setRows] = useState(fresh);
+  const [date, setDate] = useState(today());
+  const [note, setNote] = useState("");
+  const nextId = useRef(2);
+  useEffect(() => { setRows(fresh()); nextId.current = 2; }, [balance]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const sum = (rs) => r2c(rs.reduce((x, r) => x + Number(r.amount || 0), 0));
+  // the last line that was added (and not typed into) always holds what is left
+  const rebalance = (rs) => {
+    const last = rs[rs.length - 1];
+    if (rs.length < 2 || !last.auto) return rs;
+    const others = r2c(rs.slice(0, -1).reduce((x, r) => x + Number(r.amount || 0), 0));
+    const rest = Math.max(0, r2c(balance - others));
+    return rs.map((r, i) => (i === rs.length - 1 ? { ...r, amount: rest > 0 ? String(rest) : "" } : r));
+  };
+  const edit = (id, patch, typed = false) => setRows((rs) => rebalance(rs.map((r) => (r.id === id ? { ...r, ...patch, ...(typed ? { auto: false } : {}) } : r))));
+  const add = () => setRows((rs) => {
+    const used = rs.map((r) => r.method);
+    const m = methods.find((x) => !used.includes(x));
+    if (!m) return rs;
+    let base = rs;
+    if (rs.length === 1) {   // starting a split: the first line becomes what the customer hands over in cash (or is typed in), the rest goes to the next line
+      const r0 = rs[0], t = Number(r0.tendered);
+      base = [{ ...r0, amount: r0.method === "CASH" && t > 0 && t < balance ? String(t) : "" }];
+    }
+    const left = Math.max(0, r2c(balance - sum(base)));
+    return [...base, { id: nextId.current++, method: m, amount: left > 0 ? String(left) : "", tendered: "", reference: "", auto: true }];
+  });
+  const remove = (id) => setRows((rs) => { const n = rs.filter((r) => r.id !== id); if (!n.length) return rs; return n.length === 1 ? [{ ...n[0], amount: String(balance), auto: false }] : rebalance(n); });
+
+  const dueOf = (r) => (r.terms === "custom" ? r.dueDate || "" : addDays(date, Number(r.terms || 30)));
+  const total = sum(rows), left = r2c(balance - total);
+  const problem =
+    rows.some((r) => !(Number(r.amount) > 0)) ? "Enter the amount of every payment" :
+    rows.some((r) => r.method === "CREDIT" && !(dueOf(r) >= date)) ? "Select the date the customer will pay the credit by" :
+    total > balance + 0.001 ? `The payments are ${money(r2c(total - balance))} more than the balance` :
+    rows.some((r) => r.method === "CASH" && r.tendered !== "" && Number(r.tendered) < Number(r.amount)) ? "The cash received is less than the cash payment" : "";
+  const submit = async () => {
+    if (problem || busy) return;
+    await onSubmit(rows.map((r) => ({ method: r.method, amount: Number(r.amount), tendered: r.tendered !== "" ? Number(r.tendered) : 0, reference: (r.reference || "").trim(), dueDate: r.method === "CREDIT" ? dueOf(r) : undefined })), date, note.trim());
+  };
+
+  return (
+    <div className="pf">
+      {credit > 0.001 && <div className="pf-credit"><Icon icon="mdi:account-clock-outline" width="16" height="16" /> {money(credit)} of this is on credit. Record the payment below when the customer pays.</div>}
+      {rows.some((r) => r.method === "CREDIT") && <div className="pf-credit"><Icon icon="mdi:information-outline" width="16" height="16" /> Credit is not money received. The amount stays unpaid and appears in the Credit tab with its due date until the customer pays.</div>}
+      {rows.map((r, i) => {
+        const cash = r.method === "CASH";
+        const given = r.tendered !== "" ? Number(r.tendered) : null;
+        const change = cash && given !== null ? r2c(given - Number(r.amount || 0)) : 0;
+        const others = r2c(rows.filter((x) => x.id !== r.id).reduce((x, y) => x + Number(y.amount || 0), 0));
+        const room = Math.max(0, r2c(balance - others));
+        return (
+          <div className={i > 0 ? "pf-extra" : ""} key={r.id}>
+            {i > 0 && (
+              <div className="pf-rowhead"><span className="pf-no">Payment {i + 1} · the rest</span>
+                <button type="button" className="pf-rm" onClick={() => remove(r.id)} aria-label="Remove this payment" title="Remove"><Icon icon="mdi:close" width="16" height="16" /></button></div>
+            )}
+            <div className="iv-methods" role="radiogroup" aria-label="Payment method">
+              {methods.map((m) => {
+                const taken = rows.some((x) => x.id !== r.id && x.method === m);
+                return (
+                  <button type="button" key={m} role="radio" aria-checked={m === r.method} disabled={taken} className={m === r.method ? "on" : ""} onClick={() => edit(r.id, { method: m, tendered: m === "CASH" ? r.tendered : "" })}>
+                    <Icon icon={METHOD_ICON[m] || "mdi:cash"} width="20" height="20" /><span>{METHOD_SHORT[m] || METHOD[m] || m}</span>
+                  </button>
+                );
+              })}
+            </div>
+            <label className="iv-lbl" htmlFor={`pf-a${r.id}`}>Amount</label>
+            <div className="iv-money"><span>Rs.</span><input id={`pf-a${r.id}`} type="number" min="0" step="any" inputMode="decimal" value={r.amount} readOnly={rows.length === 1} onChange={(e) => edit(r.id, { amount: e.target.value }, true)} style={rows.length === 1 ? { background: "transparent" } : undefined} /></div>
+            {rows.length > 1 && (
+              <div className="iv-chips">
+                <button type="button" onClick={() => edit(r.id, { amount: String(room) }, true)}>The rest</button>
+              </div>
+            )}
+            {cash && (
+              <div className="iv-cashbox">
+                <label className="iv-lbl" htmlFor={`pf-t${r.id}`}>Cash received</label>
+                <div className="iv-inline">
+                  <input id={`pf-t${r.id}`} className="iv-in" type="number" min="0" step="any" inputMode="decimal" placeholder="0.00" value={r.tendered} onChange={(e) => edit(r.id, { tendered: e.target.value })} />
+                  <button type="button" className="iv-btn ghost" onClick={() => edit(r.id, { tendered: String(Number(r.amount || 0) || "") })}>Exact</button>
+                </div>
+                <div className={`iv-change ${given !== null && change < 0 ? "short" : ""}`}><span>{given !== null && change < 0 ? "Short by" : "Change to return"}</span><b>{given !== null ? money(Math.abs(change)) : "-"}</b></div>
+              </div>
+            )}
+            {r.method === "CREDIT" && (
+              <div className="pf-creditbox">
+                <div className="iv-lbl" style={{ marginTop: 0 }}>Customer will pay within</div>
+                <div className="pf-terms">
+                  {TERMS.map(([k, l]) => <button type="button" key={k} className={(r.terms || "30") === k ? "on" : ""} onClick={() => edit(r.id, { terms: k, dueDate: k === "custom" ? r.dueDate || addDays(date, 30) : r.dueDate })}>{l}</button>)}
+                </div>
+                {(r.terms || "30") === "custom" && <input className="iv-in mt-2" type="date" min={date} value={r.dueDate || ""} onChange={(e) => edit(r.id, { dueDate: e.target.value })} aria-label="Due date" />}
+                <div className="pf-duebar"><span>Due date</span><b>{dueOf(r) ? dateText(dueOf(r)) : "-"}</b></div>
+                <label className="iv-lbl" htmlFor={`pf-r${r.id}`}>Promised by / Reference</label>
+                <input id={`pf-r${r.id}`} className="iv-in" placeholder="Name of the person, PO no, agreement (optional)" value={r.reference} onChange={(e) => edit(r.id, { reference: e.target.value })} maxLength={120} />
+              </div>
+            )}
+            {!cash && r.method !== "CREDIT" && (
+              <div style={{ marginTop: 10 }}>
+                <label className="iv-lbl" htmlFor={`pf-r${r.id}`}>{r.method === "CHEQUE" ? "Cheque no" : r.method === "CARD" ? "Slip no" : "Reference"}</label>
+                <input id={`pf-r${r.id}`} className="iv-in" placeholder="Optional" value={r.reference} onChange={(e) => edit(r.id, { reference: e.target.value })} maxLength={120} />
+              </div>
+            )}
+          </div>
+        );
+      })}
+      {rows.length === 1 && methods.length > 1 && (
+        <button type="button" className="pf-add" onClick={add}><Icon icon="mdi:call-split" width="18" height="18" /> Pay with two methods (split)</button>
+      )}
+      {rows.length > 1 && rows.length < methods.length && left > 0.001 && (
+        <button type="button" className="pf-add" onClick={add}><Icon icon="mdi:plus-circle-outline" width="18" height="18" /> Add other payment · {money(left)} left</button>
+      )}
+      <div className="iv-two" style={{ marginTop: 10 }}>
+        <div><label className="iv-lbl" htmlFor="pf-date">Date</label><input id="pf-date" className="iv-in" type="date" max={today()} value={date} onChange={(e) => setDate(e.target.value)} /></div>
+        <div><label className="iv-lbl" htmlFor="pf-note">Note</label><input id="pf-note" className="iv-in" placeholder="Optional" value={note} onChange={(e) => setNote(e.target.value)} maxLength={500} /></div>
+      </div>
+      {(rows.length > 1 || problem) && (
+        <div className={`pf-sum ${problem ? "bad" : left <= 0.001 ? "done" : ""}`}>
+          <div><span>Paying now</span><b>{money(total)}</b></div>
+          <div><span>{problem ? "Check" : left <= 0.001 ? "Result" : "Still to pay"}</span><b>{problem || (left <= 0.001 ? "Settles the invoice" : money(left))}</b></div>
+        </div>
+      )}
+      <button type="button" className="iv-pay-btn" disabled={busy || !!problem || !(total > 0)} onClick={submit}>
+        {busy ? <Spinner size="sm" /> : <Icon icon="mdi:check" width="20" height="20" />} {rows.length > 1 ? `Record ${rows.length} payments` : "Record payment"}{total > 0 ? ` · ${money(total)}` : ""}
+      </button>
+    </div>
+  );
+}
+
 // A discount box: the value + a switch between % and Rs. Saves when the box is left (or Enter); shows what the discount comes to.
 function DiscountBox({ mode, value, base, disabled, onSave, onLive, compact = false }) {
   const [m, setM] = useState(mode === "PERCENT" ? "PERCENT" : "AMOUNT");
@@ -137,6 +299,10 @@ function DiscountBox({ mode, value, base, disabled, onSave, onLive, compact = fa
   const num = Number(v || 0);
   const commit = (nm = m, nv = v) => { const n = Number(nv || 0); if (nm !== (mode === "PERCENT" ? "PERCENT" : "AMOUNT") || n !== Number(value || 0)) onSave(nm, n); };
   const calc = m === "PERCENT" ? Math.round(base * num) / 100 : num;
+  if (disabled) {   // locked (paid / cancelled): no input box, only what was given
+    const given = Number(value || 0);
+    return <span className={`iv-disc-ro ${compact ? "compact" : ""}`}>{given > 0 ? (mode === "PERCENT" ? `${given}%` : money(given)) : "-"}</span>;
+  }
   return (
     <div className={`iv-disc ${compact ? "compact" : ""}`}>
       <div className="iv-disc-in">
@@ -152,8 +318,43 @@ function DiscountBox({ mode, value, base, disabled, onSave, onLive, compact = fa
   );
 }
 
+// who changed what on the invoice (loaded when it is opened)
+function History({ jobId }) {
+  const [open, setOpen] = useState(false);
+  const { data = [], isFetching } = useGetInvoiceAuditQuery(jobId, { skip: !open, refetchOnMountOrArgChange: true });
+  return (
+    <section className="iv-card2">
+      <h3 className="iv-h3" style={{ cursor: "pointer", marginBottom: open ? undefined : 0 }} onClick={() => setOpen((o) => !o)} role="button" aria-expanded={open}>
+        History <span className="iv-count">{open && !isFetching ? data.length : ""}</span>
+        <Icon icon={open ? "mdi:chevron-up" : "mdi:chevron-down"} width="18" height="18" style={{ marginLeft: "auto" }} />
+      </h3>
+      {open && isFetching && <div className="text-center py-2"><Spinner size="sm" /></div>}
+      {open && !isFetching && data.length === 0 && <div className="iv-muted sm">No changes recorded yet. Only changes made after this feature was installed are listed.</div>}
+      {open && !isFetching && data.length > 0 && (
+        <ul className="iv-tl">
+          {data.map((a) => (
+            <li key={a.id}>
+              <span className="iv-tl-ic"><Icon icon="mdi:history" width="16" height="16" /></span>
+              <div className="iv-tl-b">
+                <div className="sm">{a.summary}</div>
+                <div className="iv-muted sm">{new Date(a.at).toLocaleString()}{a.byName ? ` · ${a.byName}` : ""}</div>
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
+
 export default function InvoiceModal({ jobId, onHide, editable = false, onOpenInvoice }) {
-  const { data, isLoading, isError, error: loadError } = useGetInvoiceQuery(jobId, { skip: !jobId, refetchOnMountOrArgChange: true });
+  const [poll, setPoll] = useState(0);
+  const tries = useRef(0);
+  const { data, isLoading, isError, error: loadError } = useGetInvoiceQuery(jobId, { skip: !jobId, refetchOnMountOrArgChange: true, pollingInterval: poll });
+  // the server answers at once and refreshes the lines from the latest estimate in the background: ask again until it is done (max ~20 s)
+  useEffect(() => {
+    if (data?.refreshing && tries.current < 8) { tries.current += 1; setPoll(2500); } else setPoll(0);
+  }, [data]);
   const [update, { isLoading: updating }] = useUpdateInvoiceMutation();
   const [addLine, { isLoading: addingLine }] = useAddInvoiceLineMutation();
   const [delLine] = useDeleteInvoiceLineMutation();
@@ -161,11 +362,13 @@ export default function InvoiceModal({ jobId, onHide, editable = false, onOpenIn
   const [voidPay] = useVoidInvoicePaymentMutation();
   const [setLineDisc] = useSetInvoiceLineDiscountMutation();
   const [busy, setBusy] = useState(false);
+  const [showReturn, setShowReturn] = useState(false);
   const [taxPct, setTaxPct] = useState("");
-  const [line, setLine] = useState({ description: "", qty: "1", unitPrice: "" });
-  const [pay, setPay] = useState({ amount: "", method: "CASH", reference: "", note: "", paidAt: today(), tendered: "" });
+  const [line, setLine] = useState({ description: "", qty: "1", unitPrice: "", partId: null });
 
   const inv = data?.invoice;
+  const perm = data?.permissions || {};                          // what this user may do (Sales permissions); missing = allowed
+  const canDisc = perm.discount !== false, canEdit = perm.edit !== false, canReturn = perm.return !== false;
   // live values: the totals follow what is typed, before it is saved
   const [liveLine, setLiveLine] = useState({});     // { [lineId]: { mode, value } }
   const [liveInv, setLiveInv] = useState(null);     // { mode, value }
@@ -181,30 +384,40 @@ export default function InvoiceModal({ jobId, onHide, editable = false, onOpenIn
     const sub = r2(lines.reduce((x, l) => x + l.amount, 0)), lineDisc = r2(lines.reduce((x, l) => x + l.discAmount, 0)), net = r2(sub - lineDisc);
     const im = liveInv ? liveInv.mode : data.invoice.discountMode, iv = liveInv ? liveInv.value : data.invoice.discountValue;
     const invDisc = Math.min(net, Math.max(0, im === "PERCENT" ? r2((net * iv) / 100) : Number(iv) || 0));
-    const taxable = r2(net - invDisc), tax = data.invoice.taxEnabled ? r2((taxable * data.invoice.taxPercent) / 100) : 0, total = r2(taxable + tax);
+    const taxable = r2(net - invDisc), tax = data.invoice.taxEnabled ? r2((taxable * data.invoice.taxPercent) / 100) : 0, total = Math.max(0, r2(taxable + tax - (data.invoice.returnedAmount || 0)));   // after the returned items
     return { lines, sub, lineDisc, net, invDisc, tax, total, balance: Math.max(0, r2(total - data.invoice.paidAmount)) };
   }, [data, liveLine, liveInv]);
   // a job invoice can be viewed any time, but money is taken only after the job is completed (counter sales have no job status)
   const jobStatus = data?.job?.status || null;
-  const jobOpen = Boolean(data && inv && !inv.isSale) && jobStatus !== "COMPLETED" && jobStatus !== "CANCELLED";   // a job invoice whose job is not completed (a missing status counts as not completed)
+  const jobDone = data?.job?.isCompleted ?? jobStatus === "COMPLETED";   // completed = status COMPLETED, or the Job End stage is done
+  const jobOpen = Boolean(data && inv && !inv.isSale) && !jobDone && jobStatus !== "CANCELLED";   // a job invoice whose job is not completed (a missing status counts as not completed)
   const jobStatusText = "Job not completed yet";
   const cancellation = jobStatus === "CANCELLED" ? (data?.job?.cancellation || {}) : null;
-  const cancelled = inv?.status === "CANCELLED" || !editable;   // view only unless editable
+  const paidLock = inv?.status === "PAID";                         // a fully paid invoice cannot be edited (void a payment first)
+  const cancelled = inv?.status === "CANCELLED" || !editable || paidLock;   // view only unless editable
   const fail = (ex, fb) => Swal.fire({ title: "Please check", text: ex?.data?.message || fb, icon: "error", confirmButtonColor: "#111" });
 
   useEffect(() => { if (inv) setTaxPct(String(inv.taxPercent ?? "")); }, [inv?.taxPercent]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => { if (inv) setPay((p) => ({ ...p, amount: inv.balance > 0 ? String(inv.balance) : "" })); }, [inv?.balance]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const save = async (patch) => { try { await update({ jobId, ...patch }).unwrap(); } catch (ex) { setLiveInv(null); fail(ex, "Could not save."); } };
   const saveLineDisc = async (l, mode, value) => { try { await setLineDisc({ jobId, lineId: l.id, mode, value }).unwrap(); } catch (ex) { setLiveLine({}); fail(ex, "Could not save the discount."); } };
   const submitLine = async () => {
-    try { await addLine({ jobId, description: line.description, qty: Number(line.qty), unitPrice: Number(line.unitPrice) }).unwrap(); setLine({ description: "", qty: "1", unitPrice: "" }); } catch (ex) { fail(ex, "Could not add the line."); }
+    try { await addLine({ jobId, description: line.description, qty: Number(line.qty), unitPrice: Number(line.unitPrice), partId: line.partId || undefined }).unwrap(); setLine({ description: "", qty: "1", unitPrice: "", partId: null }); } catch (ex) { fail(ex, "Could not add the line."); }
   };
-  const submitPay = async () => {
-    if (jobOpen) return fail({}, "Payments can be recorded after the job is completed.");
-    const isCash = (data.methods.includes(pay.method) ? pay.method : data.methods[0]) === "CASH";
-    if (isCash && pay.tendered !== "" && Number(pay.tendered) < Number(pay.amount)) return fail({}, "The cash received is less than the payment amount.");
-    try { await addPay({ jobId, ...pay, tendered: isCash && pay.tendered !== "" ? Number(pay.tendered) : undefined, method: data.methods.includes(pay.method) ? pay.method : data.methods[0], amount: Number(pay.amount) }).unwrap(); setPay((p) => ({ ...p, reference: "", note: "", tendered: "" })); } catch (ex) { fail(ex, "Could not add the payment."); }
+  // records every payment line of the form one after another (one SMS to the customer, after the last one)
+  const submitPays = async (rows, paidAt, note) => {
+    if (jobOpen) { fail({}, "Payments can be recorded after the job is completed."); return false; }
+    rows = [...rows].sort((a, b) => (b.method === "CREDIT") - (a.method === "CREDIT"));   // credit first: the customer SMS goes out after the last (real) payment
+    for (let i = 0; i < rows.length; i++) {
+      const r = rows[i];
+      try {
+        await addPay({ jobId, method: r.method, amount: r.amount, tendered: r.method === "CASH" && r.tendered > 0 ? r.tendered : undefined, reference: r.reference, dueDate: r.dueDate, note, paidAt, noSms: i < rows.length - 1 }).unwrap();
+      } catch (ex) {
+        fail(ex, i > 0 ? `${i} payment${i > 1 ? "s were" : " was"} recorded, but ${METHOD[r.method] || r.method} (${money(r.amount)}) could not be added. Record it again.` : "Could not add the payment.");
+        return false;
+      }
+    }
+    return true;
   };
   const cancelPay = async (p) => {
     const c = await Swal.fire({ title: "Void this payment?", text: `${METHOD[p.method]} · ${money(p.amount)}`, icon: "warning", showCancelButton: true, confirmButtonText: "Void", confirmButtonColor: "#c8102e" });
@@ -219,7 +432,7 @@ export default function InvoiceModal({ jobId, onHide, editable = false, onOpenIn
     const logo = co.logoUrl || `${typeof window !== "undefined" ? window.location.origin : ""}/images/mainlogo.jpeg`;
     const taxInv = inv.taxEnabled;
     const live = payments.filter((p) => !p.voidedAt);
-    const live2 = live;
+    const live2 = live.filter((p) => p.method !== "CREDIT");   // credit is not money received
     const hasDisc = lines.some((l) => l.discAmount > 0);
     const addr = [co.address, [co.phone, co.email].filter(Boolean).join("  |  "), co.website, taxInv && inv.vatRegNo ? `VAT Reg. No: ${inv.vatRegNo}` : ""].filter(Boolean);
     return `<!doctype html><html><head><meta charset="utf-8"><title>${esc(inv.invoiceNo)}</title><style>${DOC_CSS}</style></head><body><div class="page">
@@ -243,6 +456,7 @@ ${inv.doc?.bank ? `<h2>Pay by bank transfer</h2><p class="note" style="line-heig
 ${inv.lineDiscount > 0 ? `<div><span>Item discounts</span><span>- ${money(inv.lineDiscount)}</span></div>` : ""}
 ${inv.discountAmount > 0 ? `<div><span>Discount${inv.discountMode === "PERCENT" ? ` (${inv.discountValue}%)` : ""}</span><span>- ${money(inv.discountAmount)}</span></div>` : ""}
 ${taxInv ? `<div><span>VAT ${inv.taxPercent}%</span><span>${money(inv.taxAmount)}</span></div>` : ""}
+${inv.returnedAmount > 0 ? `<div><span>Returned items</span><span>- ${money(inv.returnedAmount)}</span></div>` : ""}
 <div class="g"><span>Total</span><span>${money(inv.total)}</span></div>
 <div><span>Paid</span><span>${money(inv.paidAmount)}</span></div><div class="b"><span>Balance due</span><span>${money(inv.balance)}</span></div></div></div>
 <div class="sign"><div>Customer signature</div><div>Authorized signature</div></div>
@@ -269,10 +483,6 @@ ${(inv.doc?.terms || []).length ? `<div style="margin-top:18px;page-break-inside
         </>
       );
     }
-    const methodNow = data.methods.includes(pay.method) ? pay.method : data.methods[0];
-    const isCash = methodNow === "CASH";
-    const amt = Number(pay.amount || 0), tend = Number(pay.tendered || 0), hasTend = pay.tendered !== "";
-    const change = hasTend ? Math.round((tend - amt) * 100) / 100 : 0;
     const canPay = !cancelled && T.balance > 0;
     const livePays = payments.filter((p) => !p.voidedAt);
     const paidPct = T.total > 0 ? Math.min(100, Math.round((inv.paidAmount / T.total) * 100)) : 0;
@@ -306,25 +516,27 @@ ${(inv.doc?.terms || []).length ? `<div style="margin-top:18px;page-break-inside
                 {T.lines.map((l, n) => (
                   <div className="iv-row" role="row" key={l.id}>
                     <span className="iv-n">{n + 1}</span>
-                    <span className="iv-desc" data-l="Item">{l.description}{l.source === "EXTRA" && <em className="iv-tag">Extra scope</em>}{l.source === "MANUAL" && <em className="iv-tag alt">Added</em>}{l.kind === "WARRANTY" && <em className="iv-tag alt">Warranty</em>}</span>
+                    <span className="iv-desc" data-l="Item">{l.description}{l.returnedQty > 0 && <em className="iv-tag alt">Returned {l.returnedQty} of {l.qty}</em>}{l.source === "EXTRA" && <em className="iv-tag">Extra scope</em>}{l.source === "MANUAL" && <em className="iv-tag alt">Added</em>}{l.kind === "WARRANTY" && <em className="iv-tag alt">Warranty</em>}{l.isManual && l.source !== "MANUAL" && <em className="iv-tag alt" title="Typed in by hand (not from the lists)">Manual entry</em>}</span>
                     <span className="r" data-l="Qty">{l.qty}</span>
                     <span className="r" data-l="Unit price">{money(l.unitPrice)}</span>
                     <span className="r iv-dcell" data-l="Discount">
-                      <DiscountBox compact mode={l.discMode} value={l.discValue} base={l.amount} disabled={cancelled} onLive={(m, v) => setLiveLine((x) => ({ ...x, [l.id]: { mode: m, value: v } }))} onSave={(m, v) => saveLineDisc(l, m, v)} />
+                      <DiscountBox compact mode={l.discMode} value={l.discValue} base={l.amount} disabled={cancelled || !canDisc} onLive={(m, v) => setLiveLine((x) => ({ ...x, [l.id]: { mode: m, value: v } }))} onSave={(m, v) => saveLineDisc(l, m, v)} />
                     </span>
                     <span className="r iv-amt" data-l="Amount">{money(l.net ?? l.amount)}{l.discAmount > 0 && <small>was {money(l.amount)}</small>}</span>
-                    <span className="iv-x">{l.source === "MANUAL" && !cancelled && <button type="button" aria-label="Remove this item" title="Remove" onClick={() => delLine({ jobId, lineId: l.id })}><Icon icon="mdi:trash-can-outline" width="18" height="18" /></button>}</span>
+                    <span className="iv-x">{l.source === "MANUAL" && !cancelled && canEdit && <button type="button" aria-label="Remove this item" title="Remove" onClick={() => delLine({ jobId, lineId: l.id })}><Icon icon="mdi:trash-can-outline" width="18" height="18" /></button>}</span>
                   </div>
                 ))}
-                {!cancelled && (
+                {paidLock && <div className="iv-muted sm" style={{ padding: "10px 4px" }}><Icon icon="mdi:lock-outline" width="15" height="15" /> Paid in full: the invoice is locked.</div>}
+                {!cancelled && canEdit && (
                   <form className="iv-add" onSubmit={(e) => { e.preventDefault(); submitLine(); }}>
                     <Icon icon="mdi:plus-circle-outline" width="20" height="20" className="iv-add-ic" />
-                    <input className="iv-in grow" placeholder="Add an item or service" value={line.description} onChange={(e) => setLine({ ...line, description: e.target.value })} maxLength={300} />
+                    <ItemFinder value={line} onChange={(patch) => setLine((l) => ({ ...l, ...patch }))} />
                     <input className="iv-in" style={{ width: 76 }} type="number" min="1" placeholder="Qty" value={line.qty} onChange={(e) => setLine({ ...line, qty: e.target.value })} />
                     <input className="iv-in" style={{ width: 130 }} type="number" min="0" placeholder="Unit price" value={line.unitPrice} onChange={(e) => setLine({ ...line, unitPrice: e.target.value })} />
                     <button type="submit" className="iv-btn" disabled={addingLine || !line.description.trim()}>Add</button>
                   </form>
                 )}
+                {!cancelled && canEdit && line.partId && !inv.isSale && <div className="iv-muted sm" style={{ padding: "6px 4px 0" }}><Icon icon="mdi:information-outline" width="14" height="14" /> Job invoice: this adds the item and its price only. The stock is not changed here (issue the part to the job from Inventory).</div>}
               </div>
 
               <div className="iv-bottom">
@@ -335,12 +547,13 @@ ${(inv.doc?.terms || []).length ? `<div style="margin-top:18px;page-break-inside
                 <dl className="iv-totals">
                   <div><dt>Subtotal</dt><dd>{money(T.sub)}</dd></div>
                   {T.lineDisc > 0 && <div className="good"><dt>Item discounts</dt><dd>- {money(T.lineDisc)}</dd></div>}
-                  <div className="ctl"><dt>Discount</dt><dd><DiscountBox mode={inv.discountMode} value={inv.discountValue} base={T.net} disabled={cancelled} onLive={(m, v) => setLiveInv({ mode: m, value: v })} onSave={(m, v) => save({ discountMode: m, discountValue: v })} /></dd></div>
+                  <div className="ctl"><dt>Discount</dt><dd><DiscountBox mode={inv.discountMode} value={inv.discountValue} base={T.net} disabled={cancelled || !canDisc} onLive={(m, v) => setLiveInv({ mode: m, value: v })} onSave={(m, v) => save({ discountMode: m, discountValue: v })} /></dd></div>
                   {T.invDisc > 0 && <div className="good sub"><dt>Discount amount</dt><dd>- {money(T.invDisc)}</dd></div>}
                   <div className="ctl">
-                    <dt><label className="iv-switch"><input type="checkbox" disabled={cancelled} checked={inv.taxEnabled} onChange={(e) => save({ taxEnabled: e.target.checked })} /><i /> VAT</label></dt>
-                    <dd>{inv.taxEnabled ? <span className="iv-vat"><input className="iv-in sm" type="number" min="0" max="100" disabled={cancelled} value={taxPct} onChange={(e) => setTaxPct(e.target.value)} onBlur={() => Number(taxPct || 0) !== inv.taxPercent && save({ taxPercent: Number(taxPct || 0) })} /><span>%</span><b>{money(T.tax)}</b></span> : <span className="iv-muted">Not charged</span>}</dd>
+                    <dt><label className="iv-switch"><input type="checkbox" disabled={cancelled || !canEdit} checked={inv.taxEnabled} onChange={(e) => save({ taxEnabled: e.target.checked })} /><i /> VAT</label></dt>
+                    <dd>{inv.taxEnabled ? <span className="iv-vat"><input className="iv-in sm" type="number" min="0" max="100" disabled={cancelled || !canEdit} value={taxPct} onChange={(e) => setTaxPct(e.target.value)} onBlur={() => Number(taxPct || 0) !== inv.taxPercent && save({ taxPercent: Number(taxPct || 0) })} /><span>%</span><b>{money(T.tax)}</b></span> : <span className="iv-muted">Not charged</span>}</dd>
                   </div>
+                  {inv.returnedAmount > 0 && <div className="good"><dt>Returned items</dt><dd>- {money(inv.returnedAmount)}</dd></div>}
                   <div className="grand"><dt>Total</dt><dd>{money(T.total)}</dd></div>
                   <div><dt>Paid</dt><dd className="good-t">{money(inv.paidAmount)}</dd></div>
                   <div className="due"><dt>Amount due</dt><dd>{money(T.balance)}</dd></div>
@@ -353,11 +566,17 @@ ${(inv.doc?.terms || []).length ? `<div style="margin-top:18px;page-break-inside
           {/* ============ payment (right) ============ */}
           <aside className="iv-aside">
             <section className={`iv-due-card ${T.balance <= 0 && T.total > 0 ? "paid" : ""}`}>
-              <div className="iv-eyebrow">{T.balance <= 0 && T.total > 0 ? "Paid in full" : "Amount due"}</div>
+              <div className="iv-eyebrow">{inv.returnedAmount > 0 && T.total <= 0 ? "Fully returned" : T.balance <= 0 && T.total > 0 ? "Paid in full" : "Amount due"}</div>
               <div className="iv-due-amt">{money(T.balance)}</div>
               <div className="iv-prog" role="progressbar" aria-valuenow={paidPct} aria-valuemin={0} aria-valuemax={100}><i style={{ width: `${paidPct}%` }} /></div>
               <div className="iv-due-sub"><span>{money(inv.paidAmount)} paid</span><span>of {money(T.total)}</span></div>
             </section>
+
+            {inv.isSale && editable && inv.status !== "CANCELLED" && inv.paidAmount > 0 && canReturn && lines.some((l) => l.amount > 0 && l.kind !== "WARRANTY" && (l.returnedQty || 0) < l.qty - 0.001) && (
+              <button type="button" className="iv-btn" style={{ width: "100%", justifyContent: "center", display: "flex", alignItems: "center", gap: 8 }} onClick={() => setShowReturn(true)}>
+                <Icon icon="mdi:keyboard-return" width="18" height="18" /> Return / exchange items
+              </button>
+            )}
 
             {cancellation && (
               <section className="iv-card2 iv-cancelled">
@@ -385,33 +604,31 @@ ${(inv.doc?.terms || []).length ? `<div style="margin-top:18px;page-break-inside
             )}
             {canPay && !jobOpen && (
               <section className="iv-card2">
-                <h3 className="iv-h3">Record a payment</h3>
-                <div className="iv-methods" role="radiogroup" aria-label="Payment method">
-                  {data.methods.map((m) => (
-                    <button type="button" key={m} role="radio" aria-checked={m === methodNow} className={m === methodNow ? "on" : ""} onClick={() => setPay({ ...pay, method: m })}>
-                      <Icon icon={METHOD_ICON[m] || "mdi:cash"} width="20" height="20" /><span>{METHOD_SHORT[m] || METHOD[m] || m}</span>
-                    </button>
+                {data.refreshing && <div className="pf-credit"><Spinner size="sm" /> Updating the invoice with the latest estimate... (payments open in a moment)</div>}
+                <PayForm methods={data.methods} balance={T.balance} credit={inv.creditAmount || 0} busy={paying || !!data.refreshing} onSubmit={submitPays} />
+              </section>
+            )}
+
+            {(data.returns || []).length > 0 && (
+              <section className="iv-card2">
+                <h3 className="iv-h3">Returns <span className="iv-count">{data.returns.length}</span></h3>
+                <ul className="iv-tl">
+                  {data.returns.map((r) => (
+                    <li key={r.id}>
+                      <span className="iv-tl-ic"><Icon icon={r.kind === "EXCHANGE" ? "mdi:swap-horizontal" : "mdi:keyboard-return"} width="16" height="16" /></span>
+                      <div className="iv-tl-b">
+                        <div><b>{r.returnNo}</b><em className="iv-tag alt">{r.kind === "EXCHANGE" ? "Exchange" : "Return"}</em></div>
+                        <div className="iv-muted sm">{new Date(r.createdAt).toLocaleString()} · {r.reason}{r.byName ? ` · ${r.byName}` : ""}</div>
+                        {r.lines.map((l, i) => <div className="sm" key={i}>{l.qty} × {l.description}{l.isPart ? (l.restock ? " · back in stock" : " · damaged") : ""}</div>)}
+                        {r.refundAmount > 0 && <div className="sm">Money given back: <b>{money(r.refundAmount)}</b> ({METHOD[r.refundMethod] || r.refundMethod})</div>}
+                        {r.transferAmount > 0 && <div className="sm">Moved to the new invoice: <b>{money(r.transferAmount)}</b></div>}
+                        {r.exchangeInvoiceNo && <div className="sm">New invoice: <b>{r.exchangeInvoiceNo}</b>{onOpenInvoice && <button type="button" className="iv-tbtn solid" style={{ marginLeft: 8 }} onClick={() => onOpenInvoice(`s${r.exchangeInvoiceId}`)}>Open</button>}</div>}
+                        {r.note && <div className="sm">{r.note}</div>}
+                      </div>
+                      <b className="iv-tl-amt">- {money(r.totalValue)}</b>
+                    </li>
                   ))}
-                </div>
-                <label className="iv-lbl" htmlFor="iv-amount">Amount</label>
-                <div className="iv-money"><span>Rs.</span><input id="iv-amount" type="number" min="0" step="any" inputMode="decimal" value={pay.amount} onChange={(e) => setPay({ ...pay, amount: e.target.value })} /></div>
-                <div className="iv-chips"><button type="button" onClick={() => setPay({ ...pay, amount: String(T.balance) })}>Full balance</button><button type="button" onClick={() => setPay({ ...pay, amount: String(Math.round((T.balance / 2) * 100) / 100) })}>50%</button></div>
-                {isCash && (
-                  <div className="iv-cashbox">
-                    <label className="iv-lbl" htmlFor="iv-tend">Cash received</label>
-                    <div className="iv-inline">
-                      <input id="iv-tend" className="iv-in" type="number" min="0" step="any" inputMode="decimal" placeholder="0.00" value={pay.tendered} onChange={(e) => setPay({ ...pay, tendered: e.target.value })} />
-                      <button type="button" className="iv-btn ghost" onClick={() => setPay({ ...pay, tendered: String(amt || "") })}>Exact</button>
-                    </div>
-                    <div className={`iv-change ${hasTend && change < 0 ? "short" : ""}`}><span>{hasTend && change < 0 ? "Short by" : "Change to return"}</span><b>{hasTend ? money(Math.abs(change)) : "-"}</b></div>
-                  </div>
-                )}
-                <div className="iv-two">
-                  <div><label className="iv-lbl" htmlFor="iv-date">Date</label><input id="iv-date" className="iv-in" type="date" max={today()} value={pay.paidAt} onChange={(e) => setPay({ ...pay, paidAt: e.target.value })} /></div>
-                  <div><label className="iv-lbl" htmlFor="iv-ref">Reference</label><input id="iv-ref" className="iv-in" placeholder={pay.method === "CHEQUE" ? "Cheque no" : pay.method === "CARD" ? "Slip no" : "Optional"} value={pay.reference} onChange={(e) => setPay({ ...pay, reference: e.target.value })} maxLength={120} /></div>
-                </div>
-                <input className="iv-in mt" placeholder="Note (optional)" value={pay.note} onChange={(e) => setPay({ ...pay, note: e.target.value })} maxLength={500} />
-                <button type="button" className="iv-pay-btn" disabled={paying || !(amt > 0)} onClick={submitPay}>{paying ? <Spinner size="sm" /> : <Icon icon="mdi:check" width="20" height="20" />} Record payment{amt > 0 ? ` · ${money(amt)}` : ""}</button>
+                </ul>
               </section>
             )}
 
@@ -423,19 +640,20 @@ ${(inv.doc?.terms || []).length ? `<div style="margin-top:18px;page-break-inside
                   <li key={p.id} className={p.voidedAt ? "void" : ""}>
                     <span className="iv-tl-ic"><Icon icon={METHOD_ICON[p.method] || "mdi:cash"} width="16" height="16" /></span>
                     <div className="iv-tl-b">
-                      <div><b>{METHOD[p.method] || p.method}</b>{p.voidedAt && <em className="iv-tag alt">Voided</em>}</div>
-                      <div className="iv-muted sm">{p.paidAt}{p.reference ? ` · ${p.reference}` : ""}{p.receivedByName ? ` · ${p.receivedByName}` : ""}</div>
+                      <div><b>{p.method === "CREDIT" ? "On credit" : METHOD[p.method] || p.method}</b>{p.voidedAt && <em className="iv-tag alt">Voided</em>}</div>
+                      <div className="iv-muted sm">{p.method === "CREDIT" ? `Not paid yet · due ${dateText(p.dueDate) || "-"} · ` : ""}{p.paidAt}{p.reference ? ` · ${p.reference}` : ""}{p.receivedByName ? ` · ${p.receivedByName}` : ""}</div>
                       {p.method === "CASH" && p.tendered > p.amount && <div className="iv-muted sm">Received {money(p.tendered)} · change {money(p.tendered - p.amount)}</div>}
                       {p.note && <div className="sm">{p.note}</div>}
                     </div>
                     <b className="iv-tl-amt">{money(p.amount)}</b>
-                    {!p.voidedAt && !cancelled && <button type="button" className="iv-void" aria-label="Void this payment" title="Void" onClick={() => cancelPay(p)}><Icon icon="mdi:close" width="16" height="16" /></button>}
                   </li>
                 ))}
               </ul>
             </section>
+            <History jobId={jobId} />
           </aside>
         </div>
+        {showReturn && <ReturnModal data={data} jobId={jobId} onHide={() => setShowReturn(false)} onOpenInvoice={onOpenInvoice} />}
       </div>
     );
   };
