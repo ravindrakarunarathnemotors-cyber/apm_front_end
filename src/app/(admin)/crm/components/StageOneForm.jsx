@@ -51,15 +51,15 @@ const PERSONAL_KEYS = [
 ];
 
 // A section heading: coloured icon bubble, title and a short line under it
-function SectionHead({ icon, color = "#111111", title, subtitle, right }) {
+function SectionHead({ icon, color = "#111827", title, subtitle, right }) {
   return (
-    <div className="d-flex align-items-center gap-3 mb-2">
+    <div className="d-flex align-items-center gap-2 mb-1">
       <span className="d-inline-flex align-items-center justify-content-center rounded-3 flex-shrink-0"
-        style={{ width: 34, height: 34, color, background: `color-mix(in srgb, ${color} 12%, white)` }}>
-        <Icon icon={icon} width="21" height="21" />
+        style={{ width: 28, height: 28, color, background: `color-mix(in srgb, ${color} 12%, white)` }}>
+        <Icon icon={icon} width="17" height="17" />
       </span>
       <div className="me-auto">
-        <div className="fw-bold" style={{ fontSize: "1rem", color: "#0f172a" }}>{title}</div>
+        <div className="fw-bold" style={{ fontSize: ".92rem", color: "#0f172a" }}>{title}</div>
         {subtitle && <div className="text-muted small">{subtitle}</div>}
       </div>
       {right}
@@ -148,9 +148,22 @@ export default function StageOneForm({
     <div className="step-wrapper">
       <style>{`
         .step-wrapper { overflow-x: hidden; }
-        .mf-card { background: #f6f6f7; border: 1px solid #e3e3e6; border-top: 4px solid var(--mf-card, #111111); border-radius: 16px; padding: 12px 16px 2px; margin-bottom: 10px; box-shadow: 0 1px 2px rgba(15,23,42,.05), 0 10px 26px -14px rgba(15,23,42,.18); }
-        .mf-card.mf-vehicle { --mf-card: #111111; }
+        .mf-card { background: #fff; border: 1px solid #e5e7eb;  border-radius: 12px; padding: 8px 14px 0; margin-bottom: 8px; box-shadow: 0 1px 2px rgba(15,23,42,.05), 0 10px 26px -14px rgba(15,23,42,.18); }
+        .mf-card.mf-vehicle { --mf-card: #111827; }
         @media (max-width: 575.98px) { .mf-card { padding: 16px 14px 4px; border-radius: 14px; } }
+        .ap-box { border: 1px solid #e5e7eb; border-radius: 12px; background: #fff; transition: border-color .2s, box-shadow .2s; }
+        .ap-box.on { border-color: #9ca3af; box-shadow: 0 0 0 3px rgba(17,24,39,.06); }
+        .ap-head { display: flex; align-items: center; gap: 12px; padding: 10px 14px; }
+        .ap-ic { width: 36px; height: 36px; border-radius: 10px; background: #f3f4f6; color: #6b7280; display: inline-flex; align-items: center; justify-content: center; flex: none; }
+        .ap-box.on .ap-ic { background: #e5e7eb; color: #111827; }
+        .ap-box.on .ap-head { background: #f3f4f6; border-radius: 12px 12px 0 0; }
+        .ap-title { font-weight: 600; color: #111827; font-size: .95rem; }
+        .ap-sub { color: #6b7280; font-size: .8rem; }
+        .ap-switch { margin: 0; min-height: 0; } .ap-switch .form-check-input { width: 2.6em; height: 1.4em; cursor: pointer; margin: 0; }
+        .ap-switch .form-check-input:checked { background-color: #111827; border-color: #111827; }
+        .ap-switch .form-check-input:focus { box-shadow: 0 0 0 .2rem rgba(17,24,39,.15); border-color: #9ca3af; }
+        .ap-fields .form-control:focus, .ap-fields .form-select:focus { border-color: #374151; box-shadow: 0 0 0 .2rem rgba(17,24,39,.1); }
+        .ap-fields { padding: 4px 14px 10px; border-top: 1px solid #f3f4f6; background: #fafafa; border-radius: 0 0 12px 12px; }
         .step-panel { animation-duration: ${ANIM_MS}ms; animation-fill-mode: both; animation-timing-function: ease; }
         .step-enter { animation-name: stepEnter; }
         .step-exit  { animation-name: stepExit; }
@@ -162,7 +175,7 @@ export default function StageOneForm({
           from { opacity: 1; transform: translateX(0); }
           to   { opacity: 0; transform: translateX(-24px); }
         }
-        .mf-group { display:flex; align-items:center; gap:6px; margin:8px 0 6px; padding-bottom:4px; border-bottom:1.5px solid #efeff0; color:#111111; font-weight:800; font-size:.8rem; letter-spacing:.06em; text-transform:uppercase; }
+        .mf-group { display:flex; align-items:center; gap:6px; margin:8px 0 6px; padding-bottom:4px; border-bottom:1.5px solid #e5e7eb; color:#111827; font-weight:800; font-size:.8rem; letter-spacing:.06em; text-transform:uppercase; }
         .row > .mf-group:first-child { margin-top:0; }
         @media (prefers-reduced-motion: reduce) {
           .step-panel { animation: none; }
@@ -174,8 +187,8 @@ export default function StageOneForm({
         <div className={panelClass}>
           <CustomerSearch onSelect={handleSelectCustomer} />
 
-          <div className="mf-card" style={{ "--mf-accent": "#111111" }}>
-            <SectionHead icon="mdi:account-circle-outline" color="#111111" title="Personal Information" subtitle="Who is the customer? Name and contact number are required." />
+          <div className="mf-card" style={{ "--mf-accent": "#111827" }}>
+            <SectionHead icon="mdi:account-circle-outline" color="#111827" title="Personal Information" subtitle="Who is the customer? Name and contact number are required." />
 <Row>
               <Col xs={12} className="mf-group"><Icon icon="mdi:account-outline" width="17" height="17" /> Customer details</Col>
               <Field label="Customer ID (ERP System)" icon="mdi:identifier">
@@ -246,11 +259,11 @@ export default function StageOneForm({
       {/* VEHICLE INFORMATION */}
       {part === 1 && (
         <div className={panelClass}>
-          <SectionHead icon="mdi:car-outline" color="#111111" title="Vehicle Information" subtitle="Only the registration number is required." />
+          <SectionHead icon="mdi:car-outline" color="#111827" title="Vehicle Information" subtitle="Only the registration number is required." />
 
           {savedVehicles.length > 0 && (
-            <div className="rounded-4 p-3 mb-3" style={{ background: "#efeff0", border: "2px solid #8a8a92", boxShadow: "0 8px 20px -10px rgba(17,17,17,.45)" }}>
-              <div className="fw-bold small mb-2" style={{ color: "#111111" }}>
+            <div className="rounded-4 p-3 mb-3" style={{ background: "#f3f4f6", border: "1px solid #d1d5db", boxShadow: "0 8px 20px -12px rgba(17,24,39,.12)" }}>
+              <div className="fw-bold small mb-2" style={{ color: "#450a0a" }}>
                 <Icon icon="mdi:car-search-outline" width="20" height="20" /> Saved vehicles
                 {customerName ? ` of ${customerName}` : ""} (select to fill the form)
               </div>
@@ -261,7 +274,7 @@ export default function StageOneForm({
                     <div
                       key={v.regNo}
                       className="d-flex flex-wrap justify-content-between align-items-center gap-2 rounded-3 bg-white p-2 px-3"
-                      style={{ border: added ? "1.5px solid #16a34a" : "1.5px solid #c4c4ca" }}
+                      style={{ border: added ? "1.5px solid #111827" : "1.5px solid #d1d5db" }}
                     >
                       <div>
                         <span className="d-inline-block fw-bold px-2 rounded" style={{ fontSize: ".92rem", letterSpacing: ".06em", background: "#fef9c3", border: "1.5px solid #1e293b", color: "#0f172a", lineHeight: 1.35 }}>{v.regNo}</span>
@@ -272,7 +285,7 @@ export default function StageOneForm({
                       <Button
                         size="sm"
                         variant={added ? "success" : undefined}
-                        style={added ? undefined : { background: "#111111", borderColor: "#111111", color: "#fff" }}
+                        style={added ? undefined : { background: "#ea580c", borderColor: "#ea580c", color: "#fff" }}
                         disabled={added}
                         onClick={() => fillFromSaved(v)}
                       >
@@ -296,10 +309,10 @@ export default function StageOneForm({
             const name = (key) => `vehicles.${index}.${key}`;
 
             return (
-              <div key={field.id} className="mf-card mf-vehicle" style={{ "--mf-accent": "#111111" }}>
+              <div key={field.id} className="mf-card mf-vehicle" style={{ "--mf-accent": "#111827" }}>
                 <div className="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
                   <div className="d-flex align-items-center gap-2">
-                    <span className="d-inline-flex align-items-center justify-content-center rounded-circle fw-bold text-white" style={{ width: 30, height: 30, background: "#111111", fontSize: ".85rem" }}>{index + 1}</span>
+                    <span className="d-inline-flex align-items-center justify-content-center rounded-circle fw-bold text-white" style={{ width: 30, height: 30, background: "#111827", fontSize: ".85rem" }}>{index + 1}</span>
                     <span className="fw-bold">Vehicle {index + 1}</span>
                   </div>
                   {fields.length > 1 && (
@@ -338,40 +351,48 @@ export default function StageOneForm({
                     <FormControl autoComplete="off" type="text" {...register(name("tyreSize"))} placeholder="e.g. 205/55 R16" />
                   </Field>
                   <Col md="12" className="mb-2">
-                    <div className="rounded-3 px-3 py-1" style={{ background: "#efeff0", border: "1px solid #c4c4ca" }}>
-                    <Form.Check
-                      type="switch"
-                      id={`appt-${field.id}`}
-                      label="This vehicle comes with an appointment"
-                      {...register(name("isAppointment"), {
-                        onChange: (ev) => {
-                          if (!ev.target.checked) {
-                            ["appointmentDate", "appointmentTime", "appointmentDepartmentId", "salesOfficer"].forEach((k) => setValue(name(k), ""));
-                          }
-                        },
-                      })}
-                    />
+                    <div className={`ap-box ${currentVehicles[index]?.isAppointment ? "on" : ""}`}>
+                      <div className="ap-head">
+                        <span className="ap-ic"><Icon icon="mdi:calendar-clock" width="20" height="20" /></span>
+                        <div className="flex-grow-1">
+                          <div className="ap-title">This vehicle comes with an appointment</div>
+                          <div className="ap-sub">{currentVehicles[index]?.isAppointment ? "Date and time are required. No job is started now; the appointment is listed in Appointments." : "Turn on if the customer booked a visit."}</div>
+                        </div>
+                        <Form.Check
+                          type="switch"
+                          id={`appt-${field.id}`}
+                          aria-label="This vehicle comes with an appointment"
+                          className="ap-switch"
+                          {...register(name("isAppointment"), {
+                            onChange: (ev) => {
+                              if (!ev.target.checked) {
+                                ["appointmentDate", "appointmentTime", "appointmentDepartmentId", "salesOfficer"].forEach((k) => setValue(name(k), ""));
+                              }
+                            },
+                          })}
+                        />
+                      </div>
+                      {currentVehicles[index]?.isAppointment && (
+                        <Row className="ap-fields g-0">
+                          <Field label="Appointment Date" required icon="mdi:calendar-check-outline" error={e.appointmentDate?.message}>
+                            <FormControl autoComplete="off" type="date" isInvalid={!!e.appointmentDate} {...register(name("appointmentDate"))} />
+                          </Field>
+                          <Field label="Appointment Time" required icon="mdi:clock-outline" error={e.appointmentTime?.message}>
+                            <FormControl autoComplete="off" type="time" isInvalid={!!e.appointmentTime} {...register(name("appointmentTime"))} />
+                          </Field>
+                          <Field label="Department" icon="mdi:domain" error={e.appointmentDepartmentId?.message}>
+                            <FormSelect autoComplete="off" {...register(name("appointmentDepartmentId"))}>
+                              <option value="">Select department</option>
+                              {departments.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
+                            </FormSelect>
+                          </Field>
+                          <Field label="Sales Officer" icon="mdi:account-tie-outline" error={e.salesOfficer?.message}>
+                            <FormControl autoComplete="off" type="text" maxLength={100} {...register(name("salesOfficer"))} placeholder="Enter sales officer" />
+                          </Field>
+                        </Row>
+                      )}
                     </div>
                   </Col>
-                  {currentVehicles[index]?.isAppointment && (
-                    <>
-                      <Field label="Appointment Date" icon="mdi:calendar-check-outline" error={e.appointmentDate?.message}>
-                        <FormControl autoComplete="off" type="date" {...register(name("appointmentDate"))} />
-                      </Field>
-                      <Field label="Appointment Time" icon="mdi:clock-outline" error={e.appointmentTime?.message}>
-                        <FormControl autoComplete="off" type="time" {...register(name("appointmentTime"))} />
-                      </Field>
-                      <Field label="Department" icon="mdi:domain" error={e.appointmentDepartmentId?.message}>
-                        <FormSelect autoComplete="off" {...register(name("appointmentDepartmentId"))}>
-                          <option value="">Select department</option>
-                          {departments.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
-                        </FormSelect>
-                      </Field>
-                      <Field label="Sales Officer" icon="mdi:account-tie-outline" error={e.salesOfficer?.message}>
-                        <FormControl autoComplete="off" type="text" maxLength={100} {...register(name("salesOfficer"))} placeholder="Enter sales officer" />
-                      </Field>
-                    </>
-                  )}
                   <Field label="Customer Matter in Brief" md="12" icon="mdi:message-text-outline">
                     <FormControl
                       as="textarea"
@@ -390,7 +411,7 @@ export default function StageOneForm({
           )}
 
           <div className="d-grid d-sm-block">
-            <Button variant="dark" className="rounded-pill px-4 fw-bold border-0" style={{ minHeight: 46, background: "linear-gradient(135deg,#000000 0%,#1c1c1c 50%,#3d3d3d 100%)", boxShadow: "inset 0 -3px 0 #8a8a92" }} onClick={() => append({ ...emptyVehicle })}>
+            <Button variant="dark" className="rounded-pill px-4 fw-bold border-0" style={{ minHeight: 46, background: "#111827", boxShadow: "0 6px 14px -8px rgba(17,24,39,.4)" }} onClick={() => append({ ...emptyVehicle })}>
               <Icon icon="mdi:car-plus" width="20" height="20" /> Add a Vehicle
             </Button>
           </div>

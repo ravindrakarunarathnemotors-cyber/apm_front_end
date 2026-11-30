@@ -150,7 +150,8 @@ export default function JobActionsCell({ job, block = false }) {
 
   // Wash: Vehicle Job Inspection checklist (the stage right after the damages report)
   const checkStage = jcDept?.jobCheckStageNo ?? 8;
-  if (jcDept?.hasJobCheck && reach(checkStage)) {
+  // Wash: done on the bay laptop (Bay Station) when the washer presses Start, so the consultant gets no button for it
+  if (false && jcDept?.hasJobCheck && reach(checkStage)) {
     const open = job.stageNo === checkStage;
     list.push({ key: "jobcheck", label: open ? "Job Inspection" : "Inspection", icon: "mdi:clipboard-check-outline", current: open, run: () => setCheckOpen(true) });
   }
@@ -191,23 +192,27 @@ export default function JobActionsCell({ job, block = false }) {
     list.push({ key: "approval", label: open ? "Customer Approval" : "Approval", icon: "mdi:account-check-outline", current: open, run: () => setApprovalOpen(true) });
   }
 
-  // Internal Inspection - 1 (after Customer Approval)
+  // Internal Inspection - 1 (after Customer Approval) is completed on the bay laptop (Bay Station, when Start is pressed),
+  // so there is no button while the job is AT this stage. When the stage is done it stays as a read-only "Inspection 1".
   const internalStage = evDept?.internalStageNo;
-  if (evDept?.hasInternalInspection && internalStage && reach(internalStage)) {
+  if (evDept?.hasInternalInspection && internalStage && job.stageNo > internalStage) {
     const open = job.stageNo === internalStage;
     list.push({ key: "internal", label: open ? "Internal Inspection" : "Inspection 1", icon: "mdi:clipboard-list-outline", current: open, run: () => setInternalOpen(true) });
   }
 
   // Job Activation (after Internal Inspection - 1)
   const activationStage = evDept?.activationStageNo;
-  if (evDept?.hasJobActivation && activationStage && reach(activationStage)) {
-    const open = job.stageNo === activationStage;
+  // opens for the consultant right after Customer Approval (Internal Inspection - 1 is done later on the bay laptop)
+  const approvedPast = Boolean(evDept?.hasCustomerApproval && approvalStage && job.stageNo > approvalStage);
+  if (evDept?.hasJobActivation && activationStage && (reach(activationStage) || approvedPast)) {
+    const open = job.stageNo === activationStage || (approvedPast && !job.activatedAt && job.stageNo < activationStage);
     list.push({ key: "activation", label: open ? "Job Activation" : "Activation", icon: "mdi:rocket-launch-outline", current: open, run: () => setActivationOpen(true) });
   }
 
   // Team Self-Inspection (after Job Activation)
   const teamInspStage = evDept?.teamInspectionStageNo;
-  if (evDept?.hasTeamInspection && teamInspStage && reach(teamInspStage)) {
+  // only after the bay laptop says "Work finished" (Bay Station); a job that is not in a bay shows it as before
+  if (evDept?.hasTeamInspection && teamInspStage && reach(teamInspStage) && !job.bayWorkPending) {
     const open = job.stageNo === teamInspStage;
     list.push({ key: "teaminsp", label: open ? "Team Self-Inspection" : "Self-Inspection", icon: "mdi:clipboard-check-multiple-outline", current: open, run: () => setTeamInspOpen(true) });
   }
@@ -235,7 +240,7 @@ export default function JobActionsCell({ job, block = false }) {
 
   // Handover readiness (after Job Completed)
   const handoverStage = evDept?.handoverCheckStageNo;
-  if (evDept?.hasHandoverCheck && handoverStage && reach(handoverStage)) {
+  if (evDept?.hasHandoverCheck && handoverStage && reach(handoverStage) && !job.transferredOut) {
     const open = job.stageNo === handoverStage;
     list.push({ key: "handover", label: open ? (/wash/i.test(dept || "") ? "Delivery Arrangement" : "Handover Check") : (/wash/i.test(dept || "") ? "Delivery" : "Handover"), icon: "mdi:car-key", current: open, run: () => setHandoverOpen(true) });
   }
@@ -326,7 +331,7 @@ export default function JobActionsCell({ job, block = false }) {
       )}
 
       {spareOpen && <SparePartsModal key={`sp${job.id}`} jobId={job.id} onHide={() => setSpareOpen(false)} onSaved={({ stageCompleted }) => { if (stageCompleted) { if (evDept?.hasCustomerApproval) setApprovalOpen(true); else if (hasReport) setReportOpen(true); } }} />}
-      {approvalOpen && <CustomerApprovalModal key={`ca${job.id}`} jobId={job.id} onHide={() => setApprovalOpen(false)} onSaved={({ stageCompleted }) => { if (stageCompleted && evDept?.hasInternalInspection) setInternalOpen(true); }} />}
+      {approvalOpen && <CustomerApprovalModal key={`ca${job.id}`} jobId={job.id} onHide={() => setApprovalOpen(false)} onSaved={({ stageCompleted }) => { if (stageCompleted && evDept?.hasJobActivation) setActivationOpen(true); /* Internal Inspection - 1 is done on the bay laptop (Bay Station) */ }} />}
       {internalOpen && <InternalInspectionModal key={`ii${job.id}`} jobId={job.id} onHide={() => setInternalOpen(false)} onSaved={({ stageCompleted }) => { if (stageCompleted && evDept?.hasJobActivation) setActivationOpen(true); }} />}
       {activationOpen && <JobActivationModal key={`ja${job.id}`} jobId={job.id} onHide={() => setActivationOpen(false)} onSaved={() => { /* the job has started: the next stage is NOT opened automatically (it is opened from the actions menu) */ }} />}
       {teamInspOpen && <TeamInspectionModal key={`ti${job.id}`} jobId={job.id} onHide={() => setTeamInspOpen(false)} onSaved={({ stageCompleted }) => { if (stageCompleted && evDept?.hasTeamReview) setTeamReviewOpen(true); }} />}
@@ -347,7 +352,7 @@ export default function JobActionsCell({ job, block = false }) {
       {evidenceOpen && (
         <VehicleEvidenceModal key={job.id} jobId={job.id} onHide={() => setEvidenceOpen(false)} onSaved={({ stageCompleted }) => { if (stageCompleted && hasReport) setReportOpen(true); }} />
       )}
-      {reportOpen && <DamageReportModal key={job.id} jobId={job.id} onHide={() => setReportOpen(false)} onSaved={({ stageCompleted }) => { if (stageCompleted && jcDept?.hasJobCheck) setCheckOpen(true); }} />}
+      {reportOpen && <DamageReportModal key={job.id} jobId={job.id} onHide={() => setReportOpen(false)} onSaved={({ stageCompleted }) => { /* Vehicle Job Inspection is done in the bay (Bay Station) */ }} />}
       {checkOpen && <VehicleJobCheckModal key={`jc${job.id}`} jobId={job.id} onHide={() => setCheckOpen(false)} onSaved={({ stageCompleted }) => { if (stageCompleted && tcDept?.hasTeamCheck) setWashTeamOpen(true); }} />}
       {washTeamOpen && <WashTeamInspectionModal key={`tc${job.id}`} jobId={job.id} onHide={() => setWashTeamOpen(false)} onSaved={({ stageCompleted }) => { if (stageCompleted && dcDept?.hasDryingCheck) setDryOpen(true); }} />}
       {dryOpen && <WashDryingAreaModal key={`dc${job.id}`} jobId={job.id} onHide={() => setDryOpen(false)} onSaved={({ stageCompleted }) => { if (stageCompleted && icDept?.hasInternalCheck) setIntOpen(true); }} />}

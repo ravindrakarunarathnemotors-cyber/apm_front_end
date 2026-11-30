@@ -27,6 +27,7 @@ import {
 } from "@/store/features/apiSlice";
 import useLogout from "@/hooks/useLogout";
 import useAuthRetry from "./authRetry";
+import { useGetBayStationBaysQuery } from "@/app/(admin)/crm/components/bayStationApi";
 
 const USERS_PER_PAGE = 25;
 
@@ -84,6 +85,12 @@ export default function UserList() {
   } = useGetClientStaffQuery();
   const { run } = useAuthRetry();
   const [fetchBranches, { data: branches }] = useGetBranchesMutation();
+  const { data: bayList = [] } = useGetBayStationBaysQuery();
+  const [selectedBay, setSelectedBay] = useState("");
+  const [selectedBayDept, setSelectedBayDept] = useState("");
+  const activeBays = bayList.filter((b) => b.isActive);
+  const bayDepts = [...new Map(activeBays.map((b) => [String(b.departmentId), b.departmentName])).entries()];
+  const bayName = (id) => { const b = bayList.find((x) => String(x.id) === String(id)); return b ? `${b.departmentName} · ${b.name}` : id ? `Bay ${id}` : "-"; };
   const [fetchRoles, { data: roles, isLoading: isRolesLoading, isError: isRolesError }] =
     useGetRolesMutation();
   const { Logout } = useLogout();
@@ -170,6 +177,8 @@ export default function UserList() {
     });
     setSelectedRole(user.role_id ?? "");
     setSelectedBranch(user.branch_id ?? "");
+    setSelectedBay(user.bay_id ?? "");
+    setSelectedBayDept(String(bayList.find((x) => String(x.id) === String(user.bay_id))?.departmentId ?? ""));
     setPasswordFormValues({ newPassword: "", confirmPassword: "" });
     setErrors({});
     setTabKey("editDetails");
@@ -232,7 +241,7 @@ export default function UserList() {
     // the server knows who is logged in from the token; only the user being edited is sent. Role / branch are used for an administrator only.
     const payload =
       tabKey === "editDetails"
-        ? { ...formValues, selected_userId: selectedUser.id, selectedRole, selectedBranch }
+        ? { ...formValues, selected_userId: selectedUser.id, selectedRole, selectedBranch, selectedBay }
         : { ...passwordFormValues, selected_userId: selectedUser.id };
 
     try {
@@ -417,6 +426,10 @@ export default function UserList() {
                 <Col xs={7}>{branchName(selectedUser.branch_id)}</Col>
               </Row>
               <Row className="mb-2">
+                <Col xs={5} className="fw-bold text-muted">Bay station:</Col>
+                <Col xs={7}>{selectedUser.bay_id ? bayName(selectedUser.bay_id) : "-"}</Col>
+              </Row>
+              <Row className="mb-2">
                 <Col xs={5} className="fw-bold text-muted">Mobile Number:</Col>
                 <Col xs={7}>{selectedUser.mobile}</Col>
               </Row>
@@ -501,6 +514,17 @@ export default function UserList() {
                     ))}
                   </FormSelect>
                   {errors.role && <small className="text-danger">{errors.role}</small>}
+
+                  <FormLabel className="mt-2">Department <small className="text-muted">(only for a bay laptop user)</small></FormLabel>
+                  <FormSelect value={selectedBayDept} onChange={(e) => { setSelectedBayDept(e.target.value); setSelectedBay(""); }}>
+                    <option value="">No department (normal user)</option>
+                    {bayDepts.map(([id, name]) => <option key={id} value={id}>{name}</option>)}
+                  </FormSelect>
+                  <FormLabel className="mt-2">Bay station</FormLabel>
+                  <FormSelect value={selectedBay} disabled={!selectedBayDept} onChange={(e) => setSelectedBay(e.target.value)}>
+                    <option value="">{selectedBayDept ? "No bay" : "Select a department first"}</option>
+                    {activeBays.filter((b) => String(b.departmentId) === String(selectedBayDept)).map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
+                  </FormSelect>
 
                   {me.isAdmin && (
                     <>

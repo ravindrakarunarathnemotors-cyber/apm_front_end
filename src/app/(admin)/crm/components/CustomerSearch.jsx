@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { InputGroup, FormControl, Spinner } from "react-bootstrap";
+import { Spinner } from "react-bootstrap";
 import { Icon } from "@iconify/react";
 import { useLazySearchCustomersQuery } from "@/store/features/apiSlice";
 
@@ -69,97 +69,78 @@ export default function CustomerSearch({ onSelect }) {
   };
 
   return (
-    <div ref={boxRef} className="position-relative mb-2 rounded-4 px-3 py-2" style={{ background: "linear-gradient(135deg,#f4f4f5,#f4f4f5)", border: "1px solid #efeff0" }}>
-      <div className="d-flex align-items-center gap-2 mb-1">
-        <Icon icon="mdi:account-search-outline" width="20" height="20" style={{ color: "#111111" }} />
-        <span className="fw-bold" style={{ color: "#0f172a", fontSize: ".85rem" }}>Existing customer?</span>
-        <span className="text-muted d-none d-sm-inline" style={{ fontSize: ".7rem" }}>Search and the form fills itself</span>
+    <div ref={boxRef} className="cs-box position-relative">
+      <style>{`
+        .cs-box { background: #fff; border: 1px solid #e2e8f0; border-radius: 16px; padding: 18px 22px; margin-bottom: 18px; box-shadow: 0 1px 2px rgba(15,23,42,.04); }
+        .cs-head { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; }
+        .cs-head-ic { width: 34px; height: 34px; border-radius: 10px; background: #0f172a; color: #fff; display: grid; place-items: center; flex: none; }
+        .cs-head b { font-size: 1.02rem; color: #0f172a; } .cs-head small { color: #94a3b8; font-size: .8rem; margin-left: 4px; }
+        .cs-field { position: relative; display: flex; align-items: center; height: 48px; border: 1px solid #cbd5e1; border-radius: 10px; background: #fff; }
+        .cs-field:focus-within { border-color: #0f172a; box-shadow: 0 0 0 3px rgba(15,23,42,.12); }
+        .cs-field > .cs-lead { padding: 0 12px 0 14px; color: #64748b; display: grid; place-items: center; }
+        .cs-field input.cs-input { flex: 1 1 auto; min-width: 0; height: 100%; border: 0; outline: 0; background: transparent; font-size: 1rem; color: #0f172a; padding: 0 4px; }
+        .cs-input::placeholder { color: #94a3b8; opacity: 1; }
+        .cs-tail { padding: 0 14px; display: grid; place-items: center; color: #64748b; cursor: pointer; background: transparent; border: 0; height: 100%; }
+        .cs-pop { position: absolute; left: 22px; width: min(calc(100% - 44px), 820px); z-index: 1050; max-height: 360px; overflow-y: auto; margin-top: 6px; background: #fff; border: 1px solid #cbd5e1; border-radius: 14px; box-shadow: 0 18px 40px -12px rgba(15,23,42,.35); padding: 6px; }
+        .cs-row { display: grid; grid-template-columns: 42px minmax(0, 1.1fr) minmax(0, 1fr) 18px; align-items: center; column-gap: 14px; padding: 10px 12px; border-bottom: 1px solid #f1f5f9; border-radius: 10px; cursor: pointer; transition: background .12s; }
+        .cs-row:last-child { border-bottom: 0; } .cs-vehs { display: flex; flex-wrap: wrap; gap: 4px; justify-content: flex-end; } .cs-row:hover { background: #f1f5f9; }
+        .cs-av { width: 42px; height: 42px; border-radius: 12px; background: #0f172a; color: #fff; display: grid; place-items: center; font-weight: 700; font-size: 1.05rem; flex: none; }
+        .cs-name { font-weight: 700; color: #0f172a; font-size: 1rem; }
+        .cs-chip { display: inline-block; border-radius: 999px; padding: 1px 10px; font-size: .72rem; font-weight: 600; background: #0f172a; color: #fff; }
+        .cs-chip.soft { background: #e2e8f0; color: #334155; }
+        .cs-meta { display: flex; flex-wrap: wrap; gap: 2px 14px; margin-top: 3px; color: #64748b; font-size: .82rem; } .cs-meta span { display: inline-flex; align-items: center; gap: 4px; }
+        .cs-plate { display: inline-block; font-weight: 700; font-size: .76rem; letter-spacing: .05em; padding: 1px 8px; border-radius: 6px; background: #fef9c3; color: #0f172a; border: 1px solid #0f172a; }
+        .cs-empty { padding: 18px; text-align: center; color: #64748b; font-size: .9rem; }
+        .cs-ok { display: flex; align-items: flex-start; gap: 8px; margin-top: 12px; padding: 10px 14px; border-radius: 10px; background: #f1f5f9; color: #334155; font-size: .86rem; }
+        @media (max-width: 767px) { .cs-row { grid-template-columns: 42px minmax(0, 1fr) 18px; } .cs-vehs { grid-column: 2 / 3; grid-row: 2; justify-content: flex-start; margin-top: 6px; } }
+        @media (max-width: 575px) { .cs-box { padding: 14px; } .cs-pop { left: 14px; width: calc(100% - 28px); } }
+      `}</style>
+      <div className="cs-head">
+        <span className="cs-head-ic"><Icon icon="mdi:account-search-outline" width="19" height="19" /></span>
+        <div><b>Existing customer?</b><small className="d-none d-sm-inline">Search and the form fills itself</small></div>
       </div>
 
-      <style>{`.cs-input::placeholder{color:#64748b!important;opacity:1!important}`}</style>
-      <InputGroup className="shadow-sm" style={{ borderRadius: 12, overflow: "visible" }}>
-        <InputGroup.Text className="bg-white border-end-0" style={{ borderRadius: "12px 0 0 12px", paddingLeft: 16 }}>
-          <Icon icon="mdi:magnify" width="20" height="20" style={{ color: "#111111" }} />
-        </InputGroup.Text>
-        <FormControl
-          className="border-start-0 cs-input" style={{ minHeight: 44, fontSize: ".9rem" }}
+      <div className="cs-field">
+        <span className="cs-lead"><Icon icon="mdi:magnify" width="22" height="22" /></span>
+        <input
+          className="cs-input"
           type="text"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           onFocus={() => results.length > 0 && setOpen(true)}
           onKeyDown={(e) => e.key === "Escape" && setOpen(false)}
-          placeholder="Type mobile number, customer name, NIC or vehicle number to search..."
+          placeholder="Mobile number, customer name, NIC or vehicle number"
           autoComplete="off"
         />
-        {loading && (
-          <InputGroup.Text className="bg-white">
-            <Spinner animation="border" size="sm" />
-          </InputGroup.Text>
-        )}
-        {!loading && query && (
-          <InputGroup.Text
-            className="bg-white"
-            role="button"
-            onClick={() => setQuery("")}
-            aria-label="Clear search"
-          >
-            <Icon icon="mdi:close" width="18" height="18" />
-          </InputGroup.Text>
-        )}
-      </InputGroup>
+        {loading && <span className="cs-tail" style={{ cursor: "default" }}><Spinner animation="border" size="sm" /></span>}
+        {!loading && query && <button type="button" className="cs-tail" onClick={() => setQuery("")} aria-label="Clear search"><Icon icon="mdi:close" width="18" height="18" /></button>}
+      </div>
 
       {open && (
-        <div
-          className="position-absolute w-100 bg-white"
-          style={{ zIndex: 1050, maxHeight: 300, overflowY: "auto", marginTop: 4, left: 0, borderRadius: 12, border: "1.5px solid #111111", boxShadow: "0 18px 40px -12px rgba(15,23,42,.35)" }}
-        >
-          <style>{`.cs-row{cursor:pointer;transition:background .12s;border-bottom:1px solid #f1f1f3}.cs-row:last-child{border-bottom:0}.cs-row .gap-1{margin-top:2px}.cs-row:hover{background:#f4f4f5}`}</style>
+        <div className="cs-pop">
           {results.length === 0 ? (
-            <div className="text-muted p-2 text-center" style={{ fontSize: ".8rem" }}>
-              <Icon icon="mdi:account-search-outline" width="22" height="22" /> No customers found
-            </div>
+            <div className="cs-empty"><Icon icon="mdi:account-search-outline" width="22" height="22" /> No customers found</div>
           ) : (
             results.map((c) => (
-              <div key={c.customerId} className="cs-row d-flex align-items-start gap-2 px-2 py-1" onClick={() => pick(c)}>
-                <span
-                  className="d-inline-flex align-items-center justify-content-center rounded-circle fw-bold text-white flex-shrink-0"
-                  style={{ width: 32, height: 32, background: "linear-gradient(135deg,#3d3d3d,#000000)", fontSize: ".85rem" }}
-                >
-                  {(c.customerName || "?").trim().charAt(0).toUpperCase()}
-                </span>
-                <div className="flex-grow-1" style={{ minWidth: 0 }}>
+              <div key={c.customerId} className="cs-row" onClick={() => pick(c)}>
+                <span className="cs-av">{(c.customerName || "?").trim().charAt(0).toUpperCase()}</span>
+                <div style={{ minWidth: 0 }}>
                   <div className="d-flex flex-wrap align-items-center gap-2">
-                    <strong style={{ fontSize: ".85rem", color: "#0f172a" }}>{c.customerName}</strong>
-                    <span className="rounded-pill px-2 fw-semibold" style={{ fontSize: ".64rem", background: "#111", color: "#fff" }}>{c.customerId}</span>
-                    {c.categoryName && (
-                      <span className="rounded-pill px-2 fw-semibold" style={{ fontSize: ".64rem", background: "#efeff0", color: "#111111" }}>{c.categoryName}</span>
-                    )}
+                    <span className="cs-name">{c.customerName}</span>
+                    <span className="cs-chip">{c.customerId}</span>
+                    {c.categoryName && <span className="cs-chip soft">{c.categoryName}</span>}
                   </div>
-                  <div className="d-flex flex-wrap gap-2 mt-0" style={{ fontSize: ".72rem", color: "#475569" }}>
-                    {c.contactNumber && (
-                      <span><Icon icon="mdi:phone-outline" width="13" height="13" style={{ color: "#111111" }} /> {c.contactNumber}</span>
-                    )}
-                    {c.nic && (
-                      <span><Icon icon="mdi:card-account-details-outline" width="13" height="13" style={{ color: "#111111" }} /> {c.nic}</span>
-                    )}
-                    {c.ownReferralCode && (
-                      <span><Icon icon="mdi:gift-outline" width="13" height="13" style={{ color: "#111111" }} /> {c.ownReferralCode}</span>
-                    )}
-                    {c.loyaltyPoints > 0 && (
-                      <span><Icon icon="mdi:star-circle-outline" width="13" height="13" style={{ color: "#111111" }} /> {c.loyaltyPoints} pts</span>
-                    )}
+                  <div className="cs-meta">
+                    {c.contactNumber && <span><Icon icon="mdi:phone-outline" width="15" height="15" /> {c.contactNumber}</span>}
+                    {c.nic && <span><Icon icon="mdi:card-account-details-outline" width="15" height="15" /> {c.nic}</span>}
+                    {c.ownReferralCode && <span><Icon icon="mdi:gift-outline" width="15" height="15" /> {c.ownReferralCode}</span>}
+                    {c.loyaltyPoints > 0 && <span><Icon icon="mdi:star-circle-outline" width="15" height="15" /> {c.loyaltyPoints} pts</span>}
                   </div>
-                  {c.vehicles?.length > 0 && (
-                    <div className="d-flex flex-wrap gap-1 mt-1">
-                      {c.vehicles.map((v) => (
-                        <span key={v.regNo} className="fw-bold rounded px-1" style={{ fontSize: ".68rem", background: "#facc15", color: "#111", border: "1px solid #111", letterSpacing: ".04em" }}>
-                          {v.regNo}
-                        </span>
-                      ))}
-                    </div>
-                  )}
                 </div>
-                <Icon icon="mdi:chevron-right" width="18" height="18" className="flex-shrink-0 align-self-center" style={{ color: "#94a3b8" }} />
+                <div className="cs-vehs">
+                  {(c.vehicles || []).map((v) => <span key={v.regNo} className="cs-plate">{v.regNo}</span>)}
+                </div>
+                <Icon icon="mdi:chevron-right" width="22" height="22" style={{ color: "#94a3b8" }} />
               </div>
             ))
           )}
@@ -167,11 +148,12 @@ export default function CustomerSearch({ onSelect }) {
       )}
 
       {loaded && (
-        <div className="text-success mt-1" style={{ fontSize: ".75rem" }}>
-          <Icon icon="mdi:check-circle-outline" width="16" height="16" /> Loaded{" "}
-          <strong>{loaded.customerName}</strong> ({loaded.customerId}). Details have been auto-filled and can still be edited.
-          {loaded.vehicles?.length > 0 &&
-            ` ${loaded.vehicles.length} saved vehicle(s) can be selected in the next step.`}
+        <div className="cs-ok">
+          <Icon icon="mdi:check-circle-outline" width="18" height="18" style={{ flex: "none", marginTop: 1 }} />
+          <span>
+            Loaded <strong>{loaded.customerName}</strong> ({loaded.customerId}). Details have been auto-filled and can still be edited.
+            {loaded.vehicles?.length > 0 && ` ${loaded.vehicles.length} saved vehicle(s) can be selected in the next step.`}
+          </span>
         </div>
       )}
     </div>

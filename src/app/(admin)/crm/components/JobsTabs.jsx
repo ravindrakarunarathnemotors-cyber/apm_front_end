@@ -7,6 +7,7 @@ import { Icon } from "@iconify/react";
 import { useGetDepartmentsQuery } from "@/store/features/apiSlice";
 import { useGetJobsSummaryQuery } from "./jobsPageApi";
 import { useGetScheduledFreeInspectionsQuery } from "./freeInspectionApi";
+import { useGetAppointmentsQuery } from "./appointmentApi";   // appointments waiting for a job
 
 // Tab bar shared by the Jobs Dashboard (ALL) and every department page. Each tab is a link to that page.
 // Each tab shows the number of jobs still in progress (a calm grey count, no blinking).
@@ -22,7 +23,10 @@ export const JOB_TABS = [
 // Extra tab (not a department): the scheduled free inspections. Its number = how many are scheduled.
 const FREE_TAB = { href: "/free-inspections", label: "Free Inspections", match: null, key: "fi", icon: "mdi:calendar-check-outline", color: "#c8102e" };
 
-const SHORT = { "Accident Repairs": "Accident", "Tyre Center": "Tyre", "Free Inspections": "Free Insp." }; // shorter labels on a phone
+// Extra tab (not a department): the appointments created in the CRM that still wait for a job. Its number = how many are waiting. Shown right after ALL.
+const APPT_TAB = { href: "/appointments", label: "Appointments", match: null, key: "ap", icon: "mdi:calendar-clock", color: "#c8102e" };
+
+const SHORT = { "Accident Repairs": "Accident", "Tyre Center": "Tyre", "Free Inspections": "Free Insp.", Appointments: "Appts" }; // shorter labels on a phone
 
 const CSS = `
 .jt-nav { border-bottom: 1px solid #e5e7eb; background: #fff; border-radius: 12px 12px 0 0; padding: 0 8px; }
@@ -42,8 +46,8 @@ const CSS = `
 @media (max-width: 767.98px) { .jt-link { padding: 12px 10px; font-size: .85rem; gap: 6px; min-height: 46px; } .jt-link .jt-ico { width: 18px; height: 18px; } }
 `;
 
-function Count({ value }) {
-  return <span className="jt-count" title={`${value} job${value === 1 ? "" : "s"} in progress`}>{value}</span>;
+function Count({ value, unit = "job in progress" }) {
+  return <span className="jt-count" title={unit === "appointment" ? `${value} appointment${value === 1 ? "" : "s"} waiting` : `${value} job${value === 1 ? "" : "s"} in progress`}>{value}</span>;
 }
 
 export default function JobsTabs() {
@@ -61,15 +65,18 @@ export default function JobsTabs() {
         href: `/${String(d.name).trim().toLowerCase().replace(/\s+/g, "-")}`,
         label: d.name, match: String(d.name).trim().toLowerCase(), icon: "mdi:domain", color: "#0f766e",
       }));
-    return [...JOB_TABS, ...extra, FREE_TAB];
+    const [all, ...rest] = JOB_TABS;
+    return [all, APPT_TAB, ...rest, ...extra, FREE_TAB];
   }, [depts]);
 
   const { data: freeList } = useGetScheduledFreeInspectionsQuery(60, { pollingInterval: 60000 });
   const freeCount = Array.isArray(freeList) ? freeList.length : 0;
+  const { data: appts } = useGetAppointmentsQuery({ status: "PENDING" }, { pollingInterval: 30000 });
+  const apptCount = appts?.counts?.pending ?? 0;
   const counts = useMemo(() => {
     const deps = summary?.departments ?? [];
-    return tabs.map((t) => (t.key === "fi" ? freeCount : t.match ? (deps.find((d) => (d.name || "").toLowerCase() === t.match)?.active ?? 0) : (summary?.active ?? 0)));
-  }, [summary, tabs, freeCount]);
+    return tabs.map((t) => (t.key === "fi" ? freeCount : t.key === "ap" ? apptCount : t.match ? (deps.find((d) => (d.name || "").toLowerCase() === t.match)?.active ?? 0) : (summary?.active ?? 0)));
+  }, [summary, tabs, freeCount, apptCount]);
 
   return (
     <nav className="jt-nav mb-3" aria-label="Departments">
@@ -83,7 +90,7 @@ export default function JobsTabs() {
                 <Icon icon={t.icon} width="20" height="20" className="jt-ico" />
                 <span className="d-none d-md-inline">{t.label}</span>
                 <span className="d-md-none">{SHORT[t.label] || t.label}</span>
-                <Count value={counts[i]} />
+                <Count value={counts[i]} unit={t.key === "ap" ? "appointment" : undefined} />
               </Link>
             </li>
           );

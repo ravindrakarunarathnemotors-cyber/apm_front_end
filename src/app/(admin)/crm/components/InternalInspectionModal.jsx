@@ -10,7 +10,6 @@ import {
   useSaveInternalInspectionMutation,
   useSendInternalReminderMutation,
 } from "./internalInspectionApi";
-import { useNotifyCustomerFromInspectionMutation, useNotifyInventoryFromInspectionMutation } from "./clientPartsRemindApi";
 
 // Internal Inspection - 1 (the stage after "Customer Approval"): a confirmation checklist.
 // Props: jobId, onHide, onSaved?({ jobId, stageCompleted })
@@ -22,7 +21,6 @@ const SECTION_UI = {
 };
 const letter = (n) => String.fromCharCode(97 + (n % 26));
 const when = (v) => (v ? new Date(v).toLocaleString() : "");
-// eslint-disable-next-line no-unused-vars
 const toWaNumber = (raw) => {
   const d = String(raw || "").replace(/\D/g, "");
   if (!d) return "";
@@ -59,13 +57,90 @@ function Card({ title, icon, color: _sectionColor, summary, done, right, childre
   );
 }
 
+// The details that belong to a checklist item, shown right under it (what the person has to check). The labels come from the
+// checklist settings, so the item is recognised by its words. Returns null when nothing fits.
+const LI = ({ items }) => (items?.length ? <ul className="mb-0 ps-3">{items.map((x, n) => <li key={n}>{x}</li>)}</ul> : <span className="text-muted">-</span>);
+const KV = ({ k, children }) => <div className="d-flex gap-2"><span className="text-muted flex-shrink-0" style={{ minWidth: 118 }}>{k}</span><div className="flex-grow-1">{children}</div></div>;
+function itemDetail(label, section, data) {
+  const l = String(label || "").toLowerCase();
+  const ap = data.approval, d = data.details || {}, c = d.card || {}, dg = d.diagnosis || {}, parts = data.parts || [];
+  const vehicle = [c.vehicleType, c.year, c.colour, c.mileage != null ? `${Number(c.mileage).toLocaleString()} km` : ""].filter(Boolean).join(" · ");
+  const partsBy = ap?.partsBy === "CLIENT" ? "the customer" : ap?.partsBy === "COMPANY" ? "the company" : "-";
+  if (section === "SPARE_PARTS") {
+    if (/provided|customer|company/.test(l)) {
+      const mine = parts.filter((p) => p.byCustomer), ours = parts.filter((p) => !p.byCustomer);
+      return (<>
+        <KV k="Provided by">{partsBy}</KV>
+        <KV k="Customer brings">{mine.length ? <LI items={mine.map((p) => `${p.name} × ${p.qty}`)} /> : <span className="text-muted">-</span>}</KV>
+        <KV k="Company supplies">{ours.length ? <LI items={ours.map((p) => `${p.name}${p.brand ? ` (${p.brand})` : ""} × ${p.qty}`)} /> : <span className="text-muted">-</span>}</KV>
+      </>);
+    }
+    if (/list|part/.test(l)) {
+      return parts.length ? (
+        <table className="table table-sm mb-0 align-middle" style={{ background: "transparent" }}>
+          <thead><tr className="text-muted"><th>Part</th><th>Brand · Quality</th><th className="text-end">Qty</th><th>From</th></tr></thead>
+          <tbody>{parts.map((p) => (
+            <tr key={p.id}><td className="fw-semibold">{p.name}</td><td>{[p.brand, p.quality].filter(Boolean).join(" · ") || "-"}</td><td className="text-end">{p.qty}</td>
+              <td><span className={`badge ${p.byCustomer ? "text-bg-warning" : "text-bg-light border"}`}>{p.byCustomer ? "Customer" : "Company"}</span></td></tr>
+          ))}</tbody>
+        </table>
+      ) : <span className="text-muted">No spare parts on this job</span>;
+    }
+    return null;
+  }
+  if (/additional|extra|note/.test(l)) {
+    return (<>
+      <KV k="Extra note">{ap?.extraNote || <span className="text-muted">-</span>}</KV>
+      <KV k="Job card note">{c.jobCardNote || <span className="text-muted">-</span>}</KV>
+      <KV k="Customer matter">{c.matter || <span className="text-muted">-</span>}</KV>
+    </>);
+  }
+  if (/estimat|time/.test(l)) {
+    return (<>
+      <KV k="Estimated time"><b>{fmtTime(ap?.estHours, ap?.estDays) || "-"}</b></KV>
+      <KV k="Confirmation">{ap?.decision === "TOTAL" ? "Total approved" : ap?.decision === "PARTIAL" ? "Agreed scope only" : "-"}</KV>
+    </>);
+  }
+  if (/diagnos/.test(l)) {
+    return (<>
+      <KV k="Faults reported"><LI items={dg.faults} /></KV>
+      <KV k="Identified faults"><LI items={dg.identified} /></KV>
+      <KV k="Root causes"><LI items={dg.rootCauses} /></KV>
+    </>);
+  }
+  if (/approval|agreed|scope/.test(l)) {
+    return (<>
+      <KV k="Confirmation"><b>{ap?.decision === "TOTAL" ? "Total approved" : ap?.decision === "PARTIAL" ? "Agreed scope only" : "-"}</b></KV>
+      {ap?.decision === "PARTIAL" && <KV k="Agreed scope"><LI items={ap.agreedScope} /></KV>}
+      <KV k="Repairs"><LI items={(d.repairs || []).map((r) => `${r.description}${r.qty > 1 ? ` × ${r.qty}` : ""}`)} /></KV>
+    </>);
+  }
+  if (/manual/.test(l)) {
+    return (<>
+      <KV k="Vehicle">{vehicle || "-"}</KV>
+      <KV k="Chassis no">{c.chassisNo || "-"}</KV>
+      <KV k="Engine no">{c.engineNo || "-"}</KV>
+    </>);
+  }
+  if (/job card|detail/.test(l)) {
+    return (<>
+      <KV k="Vehicle">{vehicle || "-"}</KV>
+      <KV k="Customer matter">{c.matter || <span className="text-muted">-</span>}</KV>
+      <KV k="Repair jobs"><LI items={(d.repairs || []).map((r) => `${r.description}${r.qty > 1 ? ` × ${r.qty}` : ""}`)} /></KV>
+      <KV k="Consultant">{c.consultant || "-"}</KV>
+    </>);
+  }
+  return null;
+}
+
 // One tick row (big tap target)
-function Row({ n, label, checked, onChange, disabled, onRemove }) {
+function Row({ n, label, checked, onChange, disabled, onRemove, onView, viewing }) {
   return (
-    <label className={`ii-row d-flex align-items-center gap-3 border rounded-3 px-2 py-1 w-100 h-100 ${checked ? "on" : "bg-white"}`} style={{ cursor: disabled ? "default" : "pointer", minHeight: 40 }}>
+    <label className={`ii-row d-flex align-items-center gap-3 border rounded-3 px-2 py-1 w-100 ${checked ? "on" : "bg-white"}`} style={{ cursor: disabled ? "default" : "pointer", minHeight: 40 }}>
       <Form.Check.Input type="checkbox" className="mt-0 flex-shrink-0" style={{ width: 20, height: 20 }} checked={checked} disabled={disabled} onChange={onChange} />
       <span className="text-muted">{letter(n)}.</span>
       <span className="flex-grow-1">{label}</span>
+      {onView && <button type="button" className={`btn btn-sm ${viewing ? "btn-dark" : "btn-outline-dark"} d-inline-flex align-items-center gap-1`} onClick={(e) => { e.preventDefault(); e.stopPropagation(); onView(); }}><Icon icon={viewing ? "mdi:eye-off-outline" : "mdi:eye-outline"} width="16" height="16" />{viewing ? "Hide" : "View"}</button>}
       {onRemove && !disabled && <button type="button" className="btn btn-sm btn-outline-danger" onClick={(e) => { e.preventDefault(); onRemove(); }}><Icon icon="mdi:delete-outline" width="16" height="16" /></button>}
     </label>
   );
@@ -75,14 +150,12 @@ export default function InternalInspectionModal({ jobId, onHide, onSaved }) {
   const { data, isLoading, isError, error: loadError, refetch, isFetching } = useGetInternalInspectionQuery(jobId, { skip: !jobId, refetchOnMountOrArgChange: true });
   const [save, { isLoading: saving }] = useSaveInternalInspectionMutation();
   const [complete, { isLoading: completing }] = useCompleteInternalInspectionMutation();
-  const [remindRecord, { isLoading: recording }] = useSendInternalReminderMutation();
-  const [notifyInventory, { isLoading: notifyingInv }] = useNotifyInventoryFromInspectionMutation();
-  const [notifyCustomer, { isLoading: notifyingCus }] = useNotifyCustomerFromInspectionMutation();
-  const reminding = recording || notifyingInv || notifyingCus;
+  const [remind, { isLoading: reminding }] = useSendInternalReminderMutation();
 
   const [checked, setChecked] = useState(null);     // array of item ids
   const [extras, setExtras] = useState([]);          // [{ section, label, checked }]
   const [notes, setNotes] = useState("");
+  const [viewIds, setViewIds] = useState([]);          // checklist items whose details are open
   const [drafts, setDrafts] = useState({});          // new "more option" text per section
   const [error, setErrorState] = useState("");
   const setError = (m) => { setErrorState(m); if (m) Swal.fire({ title: "Please check", text: m, icon: "error", confirmButtonText: "OK", confirmButtonColor: "#111" }); };
@@ -157,25 +230,19 @@ export default function InternalInspectionModal({ jobId, onHide, onSaved }) {
     setError("");
     try {
       await doSave();
-      const n = await notifyInventory({ jobId }).unwrap();          // bell notification + push to Inventory & Spare Parts
-      await remindRecord({ jobId, kind: "LOGISTICS" }).unwrap().catch((e) => console.error("reminder record:", e));   // records "Sent ..." - the notification is already sent, so a failure here must not hide that
-      Swal.fire({ title: "Reminder sent", text: n.notified > 0 ? `${n.notified} user${n.notified === 1 ? "" : "s"} of the Logistic & Spare parts division got the notification.` : "Recorded, but no user with the Inventory & Spare Parts privilege was found.", icon: n.notified > 0 ? "success" : "warning", timer: n.notified > 0 ? 1800 : undefined, showConfirmButton: n.notified === 0 });
+      const r = await remind({ jobId, kind: "LOGISTICS" }).unwrap();
+      Swal.fire({ title: "Reminder sent", text: r.sms?.sent ? "Sent to the Logistic & Spare parts division by SMS." : "Recorded for the Logistic & Spare parts division.", icon: "success", timer: 1800, showConfirmButton: false });
     } catch (ex) { setError(ex?.data?.message || "Could not send the reminder."); }
   };
   const customerReminder = async () => {
     setError("");
     try {
       await doSave();
-      const ask = await Swal.fire({
-        title: "Send the reminder to the customer", input: "tel", inputLabel: "Mobile number (07XXXXXXXX)", inputValue: job.contactNumber || "", inputPlaceholder: "07XXXXXXXX",
-        showCancelButton: true, confirmButtonText: "Send message",
-        inputValidator: (v) => (/^(?:\+?94|0)?7\d{8}$/.test(String(v).replace(/[\s-]/g, "")) ? undefined : "Enter a valid mobile number (07XXXXXXXX)"),
-      });
-      if (!ask.isConfirmed) return;
-      const r = await notifyCustomer({ jobId, phone: String(ask.value).replace(/[\s-]/g, "") }).unwrap();
-      if (!r.sms?.sent) return Swal.fire({ title: "Message not sent", text: r.sms?.error || "Could not send the message.", icon: "error" });
-      await remindRecord({ jobId, kind: "CUSTOMER" }).unwrap().catch((e) => console.error("reminder record:", e));
-      Swal.fire({ title: "Message sent", text: r.sms.to ? `The reminder was sent to ${r.sms.to}` : "The customer got the reminder.", icon: "success", timer: 1800, showConfirmButton: false });
+      const phone = toWaNumber(job.contactNumber);
+      const text = `Dear ${job.customerName}, please bring the spare parts for your vehicle ${job.regNo} (${job.jobNo}) so that we can continue the repair. Thank you.`;
+      if (phone) window.open(`https://wa.me/${phone}?text=${encodeURIComponent(text)}`, "_blank", "noopener");
+      await remind({ jobId, kind: "CUSTOMER" }).unwrap();
+      if (!phone) Swal.fire({ title: "Recorded", text: "The customer has no mobile number, so WhatsApp was not opened. Remind the customer manually.", icon: "info" });
     } catch (ex) { setError(ex?.data?.message || "Could not send the reminder."); }
   };
 
@@ -207,7 +274,7 @@ export default function InternalInspectionModal({ jobId, onHide, onSaved }) {
           const all = s.items.length + extra.length;
           return (
             <div key={s.key} className="col-12">
-            <Card className="mb-0" defaultOpen={s.key === "SPARE_PARTS"} title={s.title} icon={ui.icon} color={ui.color} summary={`${count} / ${all} confirmed`} done={all > 0 && count === all}
+            <Card className="mb-0" defaultOpen={false} title={s.title} icon={ui.icon} color={ui.color} summary={`${count} / ${all} confirmed`} done={all > 0 && count === all}
               right={!readOnly && s.items.length > 0 && <Button size="sm" variant="outline-secondary" onClick={() => selectAll(s)}>{s.items.every((i) => checked.includes(i.id)) ? "Clear all" : "Confirm all"}</Button>}>
               {s.key === "PRE_REPAIR" && ap && (
                 <div className="rounded-3 p-2 px-3 mb-3 small" style={{ background: "#fff1f2", border: "1px dashed #c8102e" }}>
@@ -219,7 +286,18 @@ export default function InternalInspectionModal({ jobId, onHide, onSaved }) {
                 </div>
               )}
               <div className="row g-1 mb-1 row-cols-1">
-                {s.items.map((i, n) => <div className="col" key={i.id}><Row n={n} label={i.label} checked={checked.includes(i.id)} disabled={readOnly} onChange={() => toggleItem(i.id)} /></div>)}
+                {s.items.map((i, n) => {
+                  const det = itemDetail(i.label, s.key, data);
+                  return (
+                    <div className="col" key={i.id}>
+                      <div className="d-flex flex-column">
+                      <Row n={n} label={i.label} checked={checked.includes(i.id)} disabled={readOnly} onChange={() => toggleItem(i.id)}
+                        onView={det ? () => setViewIds((v) => (v.includes(i.id) ? v.filter((x) => x !== i.id) : [...v, i.id])) : null} viewing={viewIds.includes(i.id)} />
+                      {det && viewIds.includes(i.id) && <div className="ii-det">{det}</div>}
+                      </div>
+                    </div>
+                  );
+                })}
                 {extra.map((e, n) => (
                   <div className="col" key={`x${e.i}`}><Row n={s.items.length + n} label={<>{e.label} <span className="badge text-bg-light border ms-1">added</span></>} checked={e.checked} disabled={readOnly}
                     onChange={() => toggleExtra(e.i)} onRemove={() => setExtras((x) => x.filter((_, k) => k !== e.i))} /></div>
@@ -249,7 +327,7 @@ export default function InternalInspectionModal({ jobId, onHide, onSaved }) {
                       <div className="fw-semibold small mb-2">The customer brings the spare parts</div>
                       {!readOnly && (
                         <div className="d-flex flex-wrap gap-2 align-items-center">
-                          <Button size="sm" variant="success" disabled={reminding} onClick={customerReminder}><Icon icon="mdi:message-alert-outline" width="16" height="16" /> Send customer reminder to bring spare parts</Button>
+                          <Button size="sm" variant="success" disabled={reminding} onClick={customerReminder}><Icon icon="mdi:whatsapp" width="16" height="16" /> Send customer reminder to bring spare parts</Button>
                           {data.header.customerReminderAt && <span className="small text-success"><Icon icon="mdi:check-circle" width="16" height="16" /> Sent {when(data.header.customerReminderAt)}</span>}
                         </div>
                       )}
@@ -287,6 +365,7 @@ export default function InternalInspectionModal({ jobId, onHide, onSaved }) {
         .ii-modal .ii-row:hover { border-color: #c8102e !important; }
         .ii-modal .ii-row.on { background: #e8f8ee; border-color: #16a34a !important; }
         .ii-modal .ii-row.on .flex-grow-1 { font-weight: 600; }
+        .ii-modal .ii-det { margin: 2px 0 6px 34px; padding: 8px 12px; background: #fff; border: 1px solid #e3e3e6; border-left: 3px solid #94a3b8; border-radius: 8px; font-size: .85rem; display: grid; gap: 3px; }
         .ii-modal .ii-prog { background: #e3e3e6; border-radius: 999px; }
         .ii-modal .ii-prog .progress-bar { background: linear-gradient(135deg,#0a0a0a 0%,#7a0a14 55%,#c8102e 100%); }
         .ii-modal .btn-outline-primary, .ii-modal .btn-outline-secondary { color: #111; border: 1.5px solid #c4c4ca; border-radius: 10px; font-weight: 600; background: #fff; }

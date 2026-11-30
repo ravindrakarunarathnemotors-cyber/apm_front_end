@@ -11,6 +11,7 @@ import StageOneForm, { emptyVehicle, ANIM_MS } from "./StageOneForm";
 import StageTwoCategory from "./StageTwoCategory";
 import StageThreeConsultant from "./StageThreeConsultant";
 import { useAddCustomerMutation, useCreateJobMutation } from "@/store/features/apiSlice";
+import { useCreateAppointmentsMutation } from "./appointmentApi";   // <- place appointmentApi.js next to this file
 
 const phoneRegex = /^\d{10,11}$/;
 const currentYear = new Date().getFullYear();
@@ -31,8 +32,9 @@ const vehicleSchema = yup.object({
   mileage: optionalNumber().min(0, "Mileage cannot be negative"),
   vehicleType: yup.string().trim().max(30),
   isAppointment: yup.boolean(),
-  appointmentDate: yup.string(),
-  appointmentTime: yup.string(),
+  // date and time are required once "This vehicle comes with an appointment" is on
+  appointmentDate: yup.string().test("appt-date", "Select the appointment date", function (v) { return !this.parent.isAppointment || !!String(v || "").trim(); }),
+  appointmentTime: yup.string().test("appt-time", "Select the appointment time", function (v) { return !this.parent.isAppointment || !!String(v || "").trim(); }),
   appointmentDepartmentId: yup.mixed(),
   salesOfficer: yup.string().trim().max(100, "Sales officer is too long"),
   chassisNo: yup.string().trim(),
@@ -136,7 +138,7 @@ const defaultValues = {
 
 // onDone(result): called after the customer / job has been saved (the page closes the form).
 // result.job is set when a job was started, so the page can add it to the Jobs table.
-export default function CustomerWizard({ onDone }) {
+export default function CustomerWizard({ onDone, showHeader = true }) {
   const [step, setStep] = useState(0);
   const [part, setPart] = useState(0);
   const [leaving, setLeaving] = useState(false);
@@ -150,6 +152,7 @@ export default function CustomerWizard({ onDone }) {
 
   const [addCustomer] = useAddCustomerMutation();
   const [createJob] = useCreateJobMutation();
+  const [createAppointments] = useCreateAppointmentsMutation();
 
   const methods = useForm({
     resolver: yupResolver(schema),
@@ -267,7 +270,14 @@ export default function CustomerWizard({ onDone }) {
     }
   };
 
-  // Last step: "Start Job"
+  // Vehicles that come with an appointment only get an APPOINTMENT here (no job): the Jobs Dashboard lists it and "Create job" there starts the job.
+  // all appointments -> "Create Appointment"; none -> "Start Job"; a mix -> "Start Job & Appointment"
+  const formVehicles = methods.getValues("vehicles") || [];
+  const apptCount = formVehicles.filter((v) => v?.isAppointment).length;
+  const isAppointmentOnly = formVehicles.length > 0 && apptCount === formVehicles.length;
+  const finalLabel = isAppointmentOnly ? "Create Appointment" : apptCount > 0 ? "Start Job & Appointment" : "Start Job";
+
+  // Last step: "Start Job" / "Create Appointment"
   const startJob = async () => {
     if (!checkRequired(currentPart.required)) return;
 
@@ -276,17 +286,25 @@ export default function CustomerWizard({ onDone }) {
       const data = methods.getValues();
       if (!savedCustomer) throw new Error("Customer is not saved yet");
 
-      // One job per vehicle. The vehicle details are copied into the job on the server,
+      const apptIds = savedCustomer.vehicles.filter((v) => v.isAppointment).map((v) => v.id);
+      const jobIds = savedCustomer.vehicles.filter((v) => !v.isAppointment).map((v) => v.id);
+      const lines = [];
+
+      // appointment vehicles: an appointment only (SMS to the customer), the job is created later from the Jobs Dashboard
+      if (apptIds.length) {
+        const a = await createAppointments({ customerId: savedCustomer.id, consultantId: Number(data.consultantId), vehicleIds: apptIds }).unwrap();
+        lines.push(`Appointment ${a.appointments.map((x) => `${x.appointmentNo} (${x.regNo})`).join(", ")} created. Find it in the Jobs Dashboard > Appointments.`);
+      }
+      // the other vehicles: one job per vehicle. The vehicle details are copied into the job on the server,
       // stages 1-3 are marked COMPLETED and the job moves on to stage 4.
-      const result = await createJob({
-        customerId: savedCustomer.id,
-        consultantId: Number(data.consultantId),
-        vehicleIds: savedCustomer.vehicles.map((v) => v.id),
-      }).unwrap();
+      if (jobIds.length) {
+        const result = await createJob({ customerId: savedCustomer.id, consultantId: Number(data.consultantId), vehicleIds: jobIds }).unwrap();
+        lines.push(`${result.jobs.map((j) => j.jobNo).join(", ")} assigned to ${data.consultantName}.`);
+      }
 
       await Swal.fire({
-        title: "Job started!",
-        text: `${result.jobs.map((j) => j.jobNo).join(", ")} assigned to ${data.consultantName}.`,
+        title: apptIds.length && !jobIds.length ? "Appointment created!" : "Job started!",
+        text: lines.join(" "),
         icon: "success",
         confirmButtonText: "OK",
       });
@@ -297,7 +315,7 @@ export default function CustomerWizard({ onDone }) {
       console.error(err);
       Swal.fire({
         title: "Error",
-        text: err?.data?.message || "Failed to start the job.",
+        text: err?.data?.message || (isAppointmentOnly ? "Failed to create the appointment." : "Failed to start the job."),
         icon: "error",
       });
     } finally {
@@ -313,26 +331,34 @@ export default function CustomerWizard({ onDone }) {
   };
 
   return (
-    <Card className="border-0 shadow-sm">
-      <Card.Header className="d-flex align-items-center gap-2 text-white py-2 px-3 px-md-4" style={{ borderRadius: "0.375rem 0.375rem 0 0", background: "linear-gradient(135deg,#000000 0%,#1c1c1c 55%,#3d3d3d 100%)" }}>
-        <Icon icon="mdi:account-plus-outline" width="24" height="24" />
-        <span className="fw-bold fs-6">Customer Registration</span>
-      </Card.Header>
-      <Card.Body className="p-3">
+    <Card className="border-0 shadow-sm cw-card">
+      {showHeader && <Card.Header className="d-flex align-items-center gap-3 py-2 px-3 px-md-4 bg-white" style={{ borderBottom: "1px solid #e5e7eb", paddingRight: 64 }}>
+        <span className="d-inline-flex align-items-center justify-content-center rounded-3" style={{ width: 34, height: 34, background: "#111827", color: "#fff", boxShadow: "0 6px 14px -6px rgba(17,24,39,.35)" }}>
+          <Icon icon="mdi:account-plus-outline" width="20" height="20" />
+        </span>
+        <div className="lh-sm">
+          <div className="fw-bold" style={{ fontSize: "1rem", color: "#111827" }}>Customer Registration</div>
+          <div style={{ fontSize: ".75rem", color: "#6b7280" }}>Add the customer and vehicle, then start the job or book an appointment</div>
+        </div>
+      </Card.Header>}
+      <Card.Body className="p-2 px-3">
       {/* Stepper + progress bar */}
       <style>{`
         .cw-step { transition: all .3s ease; }
         .cw-actions { position: sticky; bottom: 0; z-index: 5; background: #fff; }
-        .cw-actions .btn { border-radius: 999px; padding: 0 28px; min-height: 48px; font-weight: 700; font-size: 1rem; display: inline-flex; align-items: center; gap: 6px; border: 0; transition: transform .12s, filter .15s, box-shadow .15s; }
+        .cw-actions .btn { border-radius: 999px; padding: 0 22px; min-height: 40px; font-weight: 600; font-size: .9rem; display: inline-flex; align-items: center; gap: 6px; border: 0; transition: transform .12s, filter .15s, box-shadow .15s; }
         .cw-actions .btn:hover:not(:disabled) { transform: translateY(-1px); filter: brightness(1.12); }
         .cw-actions .btn:disabled { opacity: .55; }
-        .cw-actions .cw-main, .cw-actions .cw-save, .cw-actions .cw-back { color: #fff; background: linear-gradient(135deg,#000000 0%,#1c1c1c 50%,#3d3d3d 100%); box-shadow: 0 8px 18px -8px rgba(0,0,0,.65), inset 0 -3px 0 #8a8a92; }
+        .cw-actions .cw-main { color: #fff; background: #111827; box-shadow: 0 8px 18px -10px rgba(17,24,39,.45); }
+        .cw-actions .cw-save { color: #fff; background: #111827; box-shadow: 0 8px 18px -10px rgba(17,24,39,.45); }
+        .cw-actions .cw-back { color: #374151; background: #fff; border: 1px solid #d1d5db !important; box-shadow: none; }
+        .cw-actions .cw-back:hover:not(:disabled) { background: #f9fafb; filter: none; }
         @media (max-width: 575.98px) {
           .cw-actions .btn { padding: 10px 18px; }
           .cw-step-label { display: none; }
         }
       `}</style>
-      <div className="rounded-4 px-3 py-2 mb-2" style={{ background: "#f8fafc", border: "1px solid #e5eaf1" }}>
+      <div className="rounded-3 px-3 py-1 mb-2" style={{ background: "#f8fafc", border: "1px solid #e5eaf1" }}>
         <div className="d-flex align-items-center overflow-x-auto">
           {stages.map((s, i) => {
             const done = i < step;
@@ -343,24 +369,24 @@ export default function CustomerWizard({ onDone }) {
                   <div
                     className="cw-step rounded-circle d-flex align-items-center justify-content-center fw-bold"
                     style={{
-                      width: 34, height: 34,
+                      width: 28, height: 28,
                       color: done || active ? "#fff" : "#94a3b8",
-                      background: done ? "#111111" : active ? "linear-gradient(135deg,#3d3d3d,#000000)" : "#fff",
+                      background: done ? "#111827" : active ? "#111827" : "#fff",
                       border: done || active ? "none" : "2px solid #e2e8f0",
-                      boxShadow: active ? "0 6px 16px -4px rgba(17,17,17,.45)" : "none",
+                      boxShadow: active ? "0 6px 16px -4px rgba(17,24,39,.35)" : "none",
                     }}
                   >
                     {done ? <Icon icon="material-symbols:check-rounded" width="20" height="20" /> : <Icon icon={s.icon} width="20" height="20" />}
                   </div>
                   <div className="cw-step-label lh-sm">
                     <div className="text-uppercase" style={{ fontSize: ".62rem", letterSpacing: ".12em", color: "#94a3b8" }}>Stage {i + 1}</div>
-                    <div className={active ? "fw-bold" : "fw-semibold"} style={{ fontSize: ".9rem", color: active ? "#111111" : done ? "#111111" : "#64748b" }}>{s.short}</div>
+                    <div className={active ? "fw-bold" : "fw-semibold"} style={{ fontSize: ".9rem", color: active ? "#111827" : done ? "#111827" : "#64748b" }}>{s.short}</div>
                   </div>
                 </div>
 
                 {i < stages.length - 1 && (
                   <div className="flex-fill rounded-pill overflow-hidden mx-3" style={{ height: 5, minWidth: 24, background: "#e2e8f0" }}>
-                    <div className="h-100 rounded-pill" style={{ width: `${fillPercent(i)}%`, background: "linear-gradient(90deg,#6b6b72,#111111)", transition: "width 0.4s ease" }} />
+                    <div className="h-100 rounded-pill" style={{ width: `${fillPercent(i)}%`, background: "#111827", transition: "width 0.4s ease" }} />
                   </div>
                 )}
               </div>
@@ -410,8 +436,8 @@ export default function CustomerWizard({ onDone }) {
               </div>
             ) : isFinalStep ? (
               <Button variant="success" className="cw-save" onClick={startJob} disabled={busy}>
-                <Icon icon="mdi:play-circle-outline" width="20" height="20" />{" "}
-                {submitting ? "Starting..." : "Start Job"}
+                <Icon icon={isAppointmentOnly ? "mdi:calendar-plus" : "mdi:play-circle-outline"} width="20" height="20" />{" "}
+                {submitting ? (isAppointmentOnly ? "Creating..." : "Starting...") : finalLabel}
               </Button>
             ) : (
               <Button variant="primary" className="cw-main" onClick={next} disabled={busy}>

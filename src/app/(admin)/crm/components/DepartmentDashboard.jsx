@@ -143,32 +143,33 @@ function AppointmentCell({ job }) {
 }
 
 function StatCard({ icon, label, value, color }) {
-  // phones: smaller icon / number / padding and the label wraps instead of overflowing
+  // phones: smaller icon / number / padding and the label stays on one line
   return (
-    <Card className="h-100 border-0" style={{ borderRadius: 14, borderLeft: `5px solid ${color}`, boxShadow: "0 4px 14px -8px rgba(15,23,42,.35)" }}>
+    <Card className="h-100 dd-stat" style={{ borderRadius: 12, border: "1px solid #e5e7eb", boxShadow: "0 1px 2px rgba(16,24,40,.05)" }}>
       <style>{`
-        .dd-stat-body { gap: 12px; padding: 1rem; }
-        .dd-stat-icon { width: 52px; height: 52px; }
-        .dd-stat-val { font-size: 1.75rem; }
+        .dd-stat-body { gap: 10px; padding: .85rem 1rem; }
+        .dd-stat-icon { width: 40px; height: 40px; }
+        .dd-stat-val { font-size: 1.7rem; color: #111827; font-variant-numeric: tabular-nums; }
+        .dd-stat-label { font-size: .72rem; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: #6b7280; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
         @media (max-width: 575.98px) {
-          .dd-stat-body { gap: 8px; padding: .6rem .6rem .6rem .5rem; }
-          .dd-stat-icon { width: 36px; height: 36px; }
-          .dd-stat-icon svg { width: 20px; height: 20px; }
-          .dd-stat-val { font-size: 1.3rem; }
-          .dd-stat-label { font-size: .7rem; }
+          .dd-stat-body { gap: 8px; padding: .6rem .7rem; }
+          .dd-stat-icon { width: 34px; height: 34px; }
+          .dd-stat-icon svg { width: 18px; height: 18px; }
+          .dd-stat-val { font-size: 1.35rem; }
+          .dd-stat-label { font-size: .64rem; letter-spacing: .03em; }
         }
       `}</style>
-      <Card.Body className="d-flex align-items-center dd-stat-body">
+      <Card.Body className="d-flex align-items-center justify-content-between dd-stat-body">
+        <div style={{ minWidth: 0 }}>
+          <div className="dd-stat-label">{label}</div>
+          <div className="dd-stat-val fw-bold lh-1 mt-1">{value}</div>
+        </div>
         <span
           className="dd-stat-icon rounded-3 d-inline-flex align-items-center justify-content-center flex-shrink-0"
-          style={{ color, backgroundColor: `color-mix(in srgb, ${color} 12%, white)` }}
+          style={{ color, backgroundColor: `color-mix(in srgb, ${color} 10%, white)` }}
         >
-          <Icon icon={icon} width="28" height="28" />
+          <Icon icon={icon} width="22" height="22" />
         </span>
-        <div style={{ minWidth: 0 }}>
-          <div className="dd-stat-val fw-bold lh-1">{value}</div>
-          <div className="dd-stat-label text-muted small mt-1" style={{ lineHeight: 1.2, overflowWrap: "anywhere" }}>{label}</div>
-        </div>
       </Card.Body>
     </Card>
   );
@@ -177,6 +178,20 @@ function StatCard({ icon, label, value, color }) {
 // Stage column: a coloured status chip with the stage name, and (for departments that use the Job Activation stage)
 // whether the job is activated. No progress bar.
 const tintOf = (c, a) => `color-mix(in srgb, ${c} ${a}%, white)`;
+// "Transferred from Mechanical · JOB-00031": shown on a job that was created by "Transfer to other departments" in another department
+function TransferTag({ job }) {
+  if (!job?.transferredFromJobNo) return null;
+  return (
+    <div className="mt-1" style={{ maxWidth: "100%" }}>
+      <span className="d-inline-flex align-items-start gap-1 fw-semibold" style={{ maxWidth: "100%", color: "#334155", background: "#e2e8f0", border: "1px solid #cbd5e1", borderRadius: 8, padding: "2px 7px", fontSize: ".72rem", lineHeight: 1.25, whiteSpace: "normal" }}
+        title={`Transferred from ${job.transferredFromDept || "another department"} (${job.transferredFromJobNo})`}>
+        <Icon icon="mdi:swap-horizontal" width="13" height="13" className="flex-shrink-0" style={{ marginTop: 1 }} />
+        <span style={{ minWidth: 0, overflowWrap: "anywhere" }}>From {job.transferredFromDept || "another dept"}<br /><span className="fw-normal">{job.transferredFromJobNo}</span></span>
+      </span>
+    </div>
+  );
+}
+
 function StageCell({ job }) {
   const done = job.status === "COMPLETED", cancelled = job.status === "CANCELLED";
   const live = !done && !cancelled;
@@ -565,70 +580,73 @@ export default function DepartmentDashboard({ department }) {
   return (
     <div className="dd-root">
       <style>{`
-        .dd-root .btn-primary, .dd-root .dd-dark { color: #fff !important; border: 0 !important; border-radius: 10px; font-weight: 600; background: linear-gradient(135deg,#000000 0%,#1c1c1c 50%,#3d3d3d 100%); box-shadow: inset 0 -3px 0 #c8102e; }
-        .dd-root .btn-primary:hover, .dd-root .dd-dark:hover { filter: brightness(1.25); }
-        .dd-root .btn-outline-primary { color: #111; border-color: #111; border-radius: 10px; font-weight: 600; }
-        .dd-root .btn-outline-primary:hover { background: #111; color: #fff; }
-        .dd-root .form-control { min-height: 46px; border-radius: 0 12px 12px 0; border: 1.5px solid #c4c4ca; border-left: 0; }
-        .dd-root .form-control:focus { border-color: #c8102e; box-shadow: 0 0 0 4px rgba(200,16,46,.15); }
-        .dd-root .input-group-text { min-height: 46px; border: 1.5px solid #c4c4ca; border-right: 0; border-radius: 12px 0 0 12px; background: #fde8ea; color: #c8102e; }
-        .dd-chip { border-radius: 999px; font-weight: 600; border: 1.5px solid #c4c4ca; background: #fff; color: #111; }
-        .dd-chip:hover { border-color: #111; background: #f4f4f5; color: #111; }
-        .dd-chip.on { color: #fff !important; border-color: #000; background: linear-gradient(135deg,#000000 0%,#1c1c1c 50%,#3d3d3d 100%); box-shadow: inset 0 -3px 0 #c8102e; }
+        /* Department pages: same system as the Jobs Dashboard (neutral surfaces, slate text, brand red only as an accent, semantic colours for status) */
+        .dd-root .btn-primary, .dd-root .dd-dark { color: #fff !important; border: 0 !important; border-radius: 10px; font-weight: 600; background: #111827; box-shadow: none; }
+        .dd-root .btn-primary:hover, .dd-root .dd-dark:hover { background: #1f2937; filter: none; }
+        .dd-root .btn-outline-primary { color: #111827; border-color: #d1d5db; border-radius: 10px; font-weight: 600; }
+        .dd-root .btn-outline-primary:hover { background: #f3f4f6; color: #111827; border-color: #9ca3af; }
+        .dd-root .form-control { min-height: 42px; border-radius: 0 10px 10px 0; border: 1px solid #d1d5db; border-left: 0; font-size: .9rem; }
+        .dd-root .form-control:focus { border-color: #9ca3af; box-shadow: none; }
+        .dd-root .input-group:focus-within .input-group-text, .dd-root .input-group:focus-within .form-control { border-color: #9ca3af; }
+        .dd-root .input-group-text { min-height: 42px; border: 1px solid #d1d5db; border-right: 0; border-radius: 10px 0 0 10px; background: #fff; color: #6b7280; }
+        .dd-root .form-select { min-height: 42px; border-radius: 10px; border: 1px solid #d1d5db; font-size: .9rem; }
+        .dd-root .form-select:focus { border-color: #9ca3af; box-shadow: 0 0 0 3px rgba(17,24,39,.08); }
+        .dd-head-ic { width: 44px; height: 44px; border-radius: 12px; background: #fff; border: 1px solid #e5e7eb; box-shadow: 0 1px 2px rgba(16,24,40,.05); }
+        .dd-title { font-size: 1.4rem; font-weight: 700; color: #111827; letter-spacing: -.01em; line-height: 1.15; }
+        .dd-chip { border-radius: 999px; font-weight: 500; border: 1px solid #e5e7eb; background: #fff; color: #374151; }
+        .dd-chip:hover { border-color: #d1d5db; background: #f9fafb; color: #111827; }
+        .dd-chip.on { color: #fff !important; border-color: #111827; background: #111827; box-shadow: none; }
         .dd-table { border-collapse: separate; border-spacing: 0; }
         .dd-table { width: 100%; font-size: .86rem; }
-        .dd-table thead th { background: #111; color: #fff; font-size: .7rem; letter-spacing: .05em; text-transform: uppercase; font-weight: 700; padding: 11px 8px; border: 0; white-space: nowrap; }
-        .dd-table thead th:first-child { box-shadow: inset 4px 0 0 #c8102e; }
-        .dd-table tbody td { padding: 10px 8px; border-bottom: 1px solid #ececef; vertical-align: middle; background: #fff; }
-        .dd-table tbody tr:nth-child(even) td { background: #fafafb; }
-        .dd-table tbody tr:hover td { background: #f3f4f6; }
-        .dd-table tbody tr.dd-up td { background: #ecfdf3; }
-        .dd-table tbody tr.dd-up td:first-child { box-shadow: inset 5px 0 0 #16a34a; }
-        .dd-table tbody tr.dd-up:hover td { background: #d1fae5; }
-        .dd-table tbody tr.dd-today td { background: #fff1f2; }
-        .dd-table tbody tr.dd-today td:first-child { box-shadow: inset 5px 0 0 #c8102e; }
-        .dd-table tbody tr.dd-today:hover td { background: #ffe0e4; }
-        .dd-jobno { display: inline-block; background: #111; color: #fff; border-radius: 8px; padding: 4px 10px; font-weight: 700; font-size: .82rem; box-shadow: inset 3px 0 0 #c8102e; }
-        .dd-plate { display: inline-flex; background: #facc15; color: #111; border: 1.5px solid #111; border-radius: 6px; padding: 1px 8px; font-weight: 800; font-size: .78rem; letter-spacing: .05em; white-space: nowrap; }
-        .dd-avatar { width: 32px; height: 32px; border-radius: 50%; background: linear-gradient(135deg,#111,#c8102e); color: #fff; font-weight: 700; display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; }
-        .dd-m-card { border: 1px solid #e3e3e6; border-left: 4px solid #c8102e; border-radius: 12px; }
-        .dd-m-card.dd-up { background: #ecfdf3 !important; border-left-color: #16a34a; }
-        .dd-m-card.dd-today { background: #fff1f2 !important; }
+        .dd-table thead th { background: #f9fafb; color: #6b7280; font-size: .7rem; letter-spacing: .06em; text-transform: uppercase; font-weight: 600; padding: 10px 10px; border: 0; border-top: 1px solid #e5e7eb; border-bottom: 1px solid #e5e7eb; white-space: nowrap; }
+        .dd-table thead th:first-child { border-left: 1px solid #e5e7eb; border-top-left-radius: 10px; } .dd-table thead th:last-child { border-right: 1px solid #e5e7eb; border-top-right-radius: 10px; }
+        .dd-table tbody td { padding: 12px 10px; border-bottom: 1px solid #f0f1f3; vertical-align: middle; background: #fff; }
+        .dd-table tbody tr:hover td { background: #f9fafb; }
+        .dd-table tbody tr.dd-up td:first-child { box-shadow: inset 3px 0 0 #16a34a; }
+        .dd-table tbody tr.dd-today td { background: #fffbeb; } .dd-table tbody tr.dd-today:hover td { background: #fef3c7; }
+        .dd-table tbody tr.dd-today td:first-child { box-shadow: inset 3px 0 0 #c8102e; }
+        .dd-jobno { white-space: nowrap; display: inline-block; background: #f3f4f6; color: #111827; border: 1px solid #e5e7eb; border-radius: 6px; padding: 2px 8px; font-weight: 700; font-size: .8rem; font-variant-numeric: tabular-nums; }
+        .dd-plate { display: inline-flex; background: #fde047; color: #111; border: 1px solid #a16207; border-radius: 5px; padding: 0 7px; font-weight: 800; font-size: .76rem; letter-spacing: .05em; white-space: nowrap; }
+        .dd-avatar { width: 32px; height: 32px; border-radius: 50%; background: #eef0f3; color: #374151; font-weight: 700; display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; }
+        .dd-m-card { border: 1px solid #e5e7eb; border-radius: 12px; box-shadow: 0 1px 2px rgba(16,24,40,.05); }
+        .dd-m-card.dd-up { border-left: 3px solid #16a34a; }
+        .dd-m-card.dd-today { background: #fffbeb !important; border-left: 3px solid #c8102e; }
         .dd-table { table-layout: fixed; }
         .dd-table td { overflow-wrap: anywhere; }
         .dd-table tbody td { vertical-align: top !important; }
         .dd-table td:last-child > div { flex-wrap: wrap; }
         .da-contact { display: inline-flex; align-items: center; justify-content: center; border-radius: 50%; color: #fff !important; text-decoration: none; }
-        .da-call { background: #111; box-shadow: inset 0 -2px 0 #c8102e; }
+        .da-call { background: #374151; }
         .da-wa { background: #16a34a; }
-        .da-stuck { color: #b91c1c; background: #fee2e2; border: 1px solid #fecaca; border-radius: 999px; padding: 0 8px; font-size: .75rem; font-weight: 700; }
-        .dd-chip.late:not(.on) { color: #b91c1c; border-color: #fecaca; background: #fff5f5; }
-        .dd-skel { position: relative; overflow: hidden; background: #ececef; border-radius: 8px; }
+        .da-stuck { color: #b91c1c; background: #fee2e2; border: 1px solid #fecaca; border-radius: 999px; padding: 0 8px; font-size: .75rem; font-weight: 600; }
+        .dd-chip.late:not(.on) { color: #b91c1c; border-color: #fecaca; background: #fff; }
+        .dd-skel { position: relative; overflow: hidden; background: #eef0f3; border-radius: 8px; }
         .dd-skel::after { content: ""; position: absolute; inset: 0; transform: translateX(-100%); background: linear-gradient(90deg, transparent, rgba(255,255,255,.7), transparent); animation: dd-shimmer 1.2s infinite; }
         @keyframes dd-shimmer { 100% { transform: translateX(100%); } }
-        .dd-sticky { background: #f6f6f7; }
+        @media (prefers-reduced-motion: reduce) { .dd-skel::after { animation: none; } }
+        .dd-sticky { background: #fff; }
         .dd-tabs { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; padding-bottom: 2px; }
         .dd-tabs::-webkit-scrollbar { display: none; }
         .dd-tab { flex: 1 1 0; white-space: nowrap; min-height: 44px; padding: 0 14px; border-radius: 10px !important; }
-        @media (max-width: 575.98px) { .dd-tab { flex: 0 0 auto; } .dd-root h4 { font-size: 1.15rem; } .dd-root h4 svg { width: 26px; height: 26px; } }
+        @media (max-width: 575.98px) { .dd-tab { flex: 0 0 auto; } .dd-title { font-size: 1.2rem; } .dd-head-ic { width: 38px; height: 38px; } }
         @media (max-width: 767.98px) {
-          .dd-sticky { position: sticky; top: 0; z-index: 6; padding: 8px 0; box-shadow: 0 6px 10px -8px rgba(15,23,42,.35); }
+          .dd-sticky { position: sticky; top: 0; z-index: 6; padding: 8px 0; box-shadow: 0 6px 10px -8px rgba(15,23,42,.25); }
           .dd-m-card .btn, .dd-m-card .dropdown-toggle { min-height: 44px; font-weight: 600; }
           .dd-chips-row { flex-wrap: nowrap !important; overflow-x: auto; scrollbar-width: none; padding-bottom: 6px; }
           .dd-chips-row::-webkit-scrollbar { display: none; }
-          .dd-chips-row .dd-chip { flex: 0 0 auto; min-height: 40px; white-space: nowrap; }
+          .dd-chips-row .dd-chip { flex: 0 0 auto; min-height: 38px; white-space: nowrap; }
         }
       `}</style>
       {/* Header */}
       <div
-        className="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3 px-3 px-md-4 py-2 py-md-3 text-white"
-        style={{ background: "linear-gradient(135deg,#0a0a0a 0%,#7a0a14 55%,#c8102e 100%)", borderRadius: 16, boxShadow: "0 10px 26px -12px rgba(200,16,46,.55)" }}
+        className="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3"
+        style={{ padding: "4px 0 2px" }}
       >
-        <h4 className="mb-0 text-white d-flex align-items-center gap-2 gap-md-3" style={{ minWidth: 0 }}>
-          <Icon icon={ui.icon} width="34" height="34" />
+        <h4 className="mb-0 d-flex align-items-center gap-3" style={{ minWidth: 0 }}>
+          <span className="dd-head-ic d-inline-flex align-items-center justify-content-center flex-shrink-0" style={{ color: ui.color }}><Icon icon={ui.icon} width="26" height="26" /></span>
           <span>
-            {department}
-            <small className="d-block fw-normal" style={{ color: "rgba(255,255,255,.75)", fontSize: ".75rem" }}>refreshes every minute{updatedText ? ` · updated ${updatedText}` : ""}</small>
+            <span className="dd-title d-block">{department}</span>
+            <small className="d-block fw-normal text-muted" style={{ fontSize: ".78rem" }}>refreshes every minute{updatedText ? ` · updated ${updatedText}` : ""}</small>
           </span>
         </h4>
         <div className="d-flex gap-2">
@@ -644,7 +662,7 @@ export default function DepartmentDashboard({ department }) {
               <span className="d-none d-sm-inline">Teams &amp; Bays</span>
             </Button>
           )}
-          <Button variant="light" className="d-inline-flex align-items-center gap-1 px-3 fw-semibold border-0" style={{ minHeight: 40, borderRadius: 10 }} onClick={refetch} disabled={isFetching}>
+          <Button variant="dark" className="d-inline-flex align-items-center gap-1 px-3 fw-semibold" style={{ minHeight: 40, borderRadius: 10 }} onClick={refetch} disabled={isFetching}>
             {isFetching ? <Spinner animation="border" size="sm" /> : <Icon icon="mdi:refresh" width="20" height="20" />}
             <span className="d-none d-sm-inline">Refresh</span>
           </Button>
@@ -661,8 +679,8 @@ export default function DepartmentDashboard({ department }) {
         <Col xs={6} lg={3}><StatCard icon="mdi:calendar-today" label="Appointments today" value={stats.today} color="#d97706" /></Col>
       </Row>
 
-      <Card className="border-0" style={{ borderRadius: 16, overflow: "hidden", boxShadow: "0 10px 30px -14px rgba(15,23,42,.35)" }}>
-        <Card.Header className="border-0" style={{ background: "#f6f6f7", borderBottom: "1px solid #e3e3e6" }}>
+      <Card style={{ borderRadius: 12, overflow: "hidden", border: "1px solid #e5e7eb", boxShadow: "0 1px 2px rgba(16,24,40,.05)" }}>
+        <Card.Header className="border-0" style={{ background: "#fff", borderBottom: "1px solid #e5e7eb" }}>
           {/* Overdue chip only (the per-stage count badges were removed) */}
           {(stats.overdue > 0 || overdue) && (
             <div className="d-flex flex-wrap gap-2 mb-3 dd-chips-row">
@@ -686,14 +704,14 @@ export default function DepartmentDashboard({ department }) {
                     placeholder="Search job no / customer / mobile / vehicle / sales officer"
                   />
                 </InputGroup>
-                <Button variant={showFilters || activeFilters ? "dark" : "outline-dark"} className="d-md-none d-inline-flex align-items-center gap-1" style={{ minHeight: 46, borderRadius: 12 }} onClick={() => setShowFilters((v) => !v)} aria-expanded={showFilters}>
+                <Button variant={showFilters || activeFilters ? "dark" : "outline-dark"} className="d-md-none d-inline-flex align-items-center gap-1" style={{ minHeight: 42, borderRadius: 10 }} onClick={() => setShowFilters((v) => !v)} aria-expanded={showFilters}>
                   <Icon icon="mdi:filter-variant" width="20" height="20" />
-                  {activeFilters > 0 && <span style={{ background: "#c8102e", color: "#fff", borderRadius: 999, padding: "0 7px", fontSize: ".72rem" }}>{activeFilters}</span>}
+                  {activeFilters > 0 && <span style={{ background: "#c8102e", color: "#fff", borderRadius: 999, padding: "0 7px", fontSize: ".7rem", fontWeight: 600 }}>{activeFilters}</span>}
                 </Button>
               </div>
             </Col>
             <Col xs={12} md={5} className={showFilters ? "" : "d-none d-md-block"}>
-              <Form.Select value={appointment} onChange={(e) => setAppointment(e.target.value)} aria-label="Appointments" style={{ minHeight: 46, borderRadius: 12, border: "1.5px solid #c4c4ca", ...(appointment ? { borderColor: "#c8102e", fontWeight: 600 } : {}) }}>
+              <Form.Select value={appointment} onChange={(e) => setAppointment(e.target.value)} aria-label="Appointments" style={{ minHeight: 42, borderRadius: 10, border: "1px solid #d1d5db", ...(appointment ? { borderColor: "#111827", fontWeight: 600 } : {}) }}>
                 <option value="">Appointments: all jobs</option>
                 <option value="ANY">With appointment</option>
                 <option value="TODAY">Appointment today</option>
@@ -778,6 +796,7 @@ export default function DepartmentDashboard({ department }) {
                       <tr key={j.id} className={apptRowClass(j)}>
                         <td>
                           <span className="dd-jobno">{j.jobNo}</span>
+                          <TransferTag job={j} />
                           <div><small className="text-muted">{fmtDate(j.createdAt)}</small></div>
                           {j.updatedAt && <div><small className="text-muted" title="Last updated">upd. {since(j.updatedAt)} ago</small></div>}
                         </td>
@@ -815,6 +834,7 @@ export default function DepartmentDashboard({ department }) {
                     <div className="d-flex justify-content-between align-items-center gap-2 flex-wrap">
                       <div className="d-flex align-items-center gap-2 flex-wrap">
                         <span className="dd-jobno">{j.jobNo}</span>
+                        <TransferTag job={j} />
                         {j.regNo && <span className="dd-plate">{j.regNo}</span>}
                       </div>
                       <small className="text-muted">{fmtDate(j.createdAt)}</small>

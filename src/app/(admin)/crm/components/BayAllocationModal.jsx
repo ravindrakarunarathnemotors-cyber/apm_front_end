@@ -6,18 +6,21 @@ import { Icon } from "@iconify/react";
 import Swal from "sweetalert2";
 import { useGetJobBayAllocationQuery, useSaveJobBayAllocationMutation } from "@/store/features/apiSlice";
 import { getDepartmentUi } from "./departmentConfig";
-import { usePermissions } from "./permissionsApi"; // action permissions
 import ManageTeamsBaysModal from "./ManageTeamsBaysModal";
 
 // Stage 6 · Bay Allocation  (departments that use bays without teams, e.g. Wash)
 // Props: jobId (null = closed), onHide, onSaved?({ jobId, stageCompleted })
+const loadTime = (min) => {
+  const m = Math.max(0, Math.round(min)), h = Math.floor(m / 60), r = m % 60;
+  return [h ? `${h} Hrs` : "", r ? `${r} Min` : ""].filter(Boolean).join(" ") || "0 Min";
+};
+
 export default function BayAllocationModal({ jobId, onHide, onSaved }) {
   const { data, isLoading, isError, error: loadError, refetch } = useGetJobBayAllocationQuery(jobId, { skip: !jobId, refetchOnMountOrArgChange: true });
   const [save, { isLoading: saving }] = useSaveJobBayAllocationMutation();
   const [bayId, setBayId] = useState("");
   const [touched, setTouched] = useState(false);
   const [serverError, setServerError] = useState("");
-  const { can } = usePermissions();
   const [managing, setManaging] = useState(false);
 
   const job = data?.job;
@@ -72,11 +75,9 @@ export default function BayAllocationModal({ jobId, onHide, onSaved }) {
             <>
               <div className="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
                 <div className="small text-muted"><strong className="text-dark">{job.jobNo}</strong> · {job.regNo}</div>
-                {can("bay.manage") && (
-                  <Button size="sm" variant="outline-primary" onClick={() => setManaging(true)}>
-                    <Icon icon="mdi:cog-outline" width="18" height="18" /> Manage bays
-                  </Button>
-                )}
+                <Button size="sm" variant="outline-primary" onClick={() => setManaging(true)}>
+                  <Icon icon="mdi:cog-outline" width="18" height="18" /> Manage bays
+                </Button>
               </div>
 
               {readOnly && <Alert variant="secondary" className="py-2">This job is not ready for bay allocation yet.</Alert>}
@@ -102,6 +103,11 @@ export default function BayAllocationModal({ jobId, onHide, onSaved }) {
                             <Form.Check type="radio" id={`wbay-${b.id}`} name="wash-bay" checked={selected} disabled={disabled} onChange={() => setBayId(String(b.id))} className="mb-0" />
                             <span className="fw-semibold flex-grow-1">{b.name}</span>
                             <Badge bg={b.isActive ? "success" : "secondary"}>{b.isActive ? "Active" : "Inactive"}</Badge>
+                            {/* the load of this bay: jobs waiting / washing in it + their total estimated time */}
+                            <div className="w-100 small d-flex align-items-center gap-1 flex-wrap" style={{ color: b.jobCount ? "#334155" : "#94a3b8" }}>
+                              <Icon icon="mdi:car-wash" width="14" height="14" />
+                              {b.jobCount ? <><b>{b.jobCount}</b> job{b.jobCount === 1 ? "" : "s"}<span className="text-muted">·</span><Icon icon="mdi:timer-outline" width="14" height="14" /><b>{b.estMinutes ? loadTime(b.estMinutes) : "-"}</b>{b.noEstimate > 0 && <span className="text-muted">({b.noEstimate} no estimate)</span>}</> : "No jobs"}
+                            </div>
                           </label>
                         </div>
                       );

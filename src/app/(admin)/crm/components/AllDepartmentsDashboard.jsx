@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Badge, Button, Card, Col, FormControl, FormSelect, InputGroup, Modal, Pagination, ProgressBar, Row, Spinner, Table } from "react-bootstrap";
+import { Badge, Button, Card, Col, FormControl, FormSelect, InputGroup, Pagination, ProgressBar, Row, Spinner, Table } from "react-bootstrap";
 import { Icon } from "@iconify/react";
 import { useGetJobsPageQuery, useGetJobsSummaryQuery } from "./jobsPageApi";
 import JobActionsCell from "./JobActionsCell"; // stage buttons of the job's own department
@@ -10,7 +10,6 @@ import JobsTabs from "./JobsTabs";
 import RepairTypeModal from "./RepairTypeModal";
 import { usePermissions } from "./permissionsApi"; // action permissions (button shown only when allowed)
 import { DEPARTMENTS, getDepartmentUi } from "./departmentConfig";
-import FreeInspectionSchedulePanel from "./FreeInspectionSchedulePanel"; // scheduled free inspections (display only)
 
 /* ----------------------------- helpers ----------------------------- */
 const NONE = "__NONE__"; // jobs that have no department yet (waiting at stage 4)
@@ -54,6 +53,20 @@ const apptState = (job) => {
   return job.appointmentDate === t ? "today" : job.appointmentDate > t ? "upcoming" : "past";
 };
 const apptRowClass = (j) => (apptState(j) === "upcoming" ? "da-up" : apptState(j) === "today" ? "da-today" : "");
+
+// "Transferred from Mechanical · JOB-00031": shown on a job that was created by "Transfer to other departments" in another department
+function TransferTag({ job }) {
+  if (!job?.transferredFromJobNo) return null;
+  return (
+    <div className="mt-1" style={{ maxWidth: "100%" }}>
+      <span className="d-inline-flex align-items-start gap-1 fw-semibold" style={{ maxWidth: "100%", color: "#334155", background: "#e2e8f0", border: "1px solid #cbd5e1", borderRadius: 8, padding: "2px 7px", fontSize: ".72rem", lineHeight: 1.25, whiteSpace: "normal" }}
+        title={`Transferred from ${job.transferredFromDept || "another department"} (${job.transferredFromJobNo})`}>
+        <Icon icon="mdi:swap-horizontal" width="13" height="13" className="flex-shrink-0" style={{ marginTop: 1 }} />
+        <span style={{ minWidth: 0, overflowWrap: "anywhere" }}>From {job.transferredFromDept || "another dept"}<br /><span className="fw-normal">{job.transferredFromJobNo}</span></span>
+      </span>
+    </div>
+  );
+}
 
 /* ----------------------------- small components ----------------------------- */
 function AppointmentCell({ job }) {
@@ -112,30 +125,27 @@ function StageTime({ job, overdueHours }) {
   );
 }
 
-// One compact stat inside the single-row KPI strip (click = filter the table)
 function Kpi({ icon, label, value, color, active, onClick }) {
   return (
-    <button type="button" className={`da-kpi-item ${active ? "on" : ""}`} onClick={onClick} aria-pressed={!!active} style={{ "--k": color }}>
-      <span className="da-kpi-icon d-none d-sm-inline-flex"><Icon icon={icon} width="22" height="22" /></span>
-      <span className="da-kpi-text">
-        <span className="da-kpi-value">{value}</span>
-        <span className="da-kpi-label">{label}</span>
-      </span>
-    </button>
-  );
-}
-
-// Empty list: icon + short message (+ a Clear-filters button when filters are on)
-function EmptyState({ filtered, onClear }) {
-  return (
-    <div className="text-center py-5 px-3">
-      <span className="d-inline-flex align-items-center justify-content-center rounded-circle mb-2" style={{ width: 56, height: 56, background: "#f3f4f6", color: "#6b7280" }}>
-        <Icon icon="mdi:clipboard-text-search-outline" width="28" height="28" />
-      </span>
-      <div className="fw-semibold">{filtered ? "No jobs match your filters" : "No jobs here yet"}</div>
-      <div className="text-muted small mb-2">{filtered ? "Try a different search or clear the filters." : "New jobs will appear here as they are created."}</div>
-      {filtered && <Button size="sm" variant="outline-dark" onClick={onClear}>Clear filters</Button>}
-    </div>
+    <Card
+      className="h-100 da-kpi"
+      role="button"
+      onClick={onClick}
+      style={{ cursor: "pointer", borderRadius: 12, border: `1px solid ${active ? color : "#e5e7eb"}`, boxShadow: active ? `0 0 0 3px color-mix(in srgb, ${color} 16%, white)` : "0 1px 2px rgba(16,24,40,.05)", background: "#fff" }}
+    >
+      <Card.Body className="d-flex align-items-center justify-content-between gap-2 py-2 py-md-3 px-3">
+        <div style={{ minWidth: 0 }}>
+          <div className="da-kpi-label">{label}</div>
+          <div className="da-kpi-value fw-bold lh-1 mt-1">{value}</div>
+        </div>
+        <span
+          className="da-kpi-icon rounded-3 d-inline-flex align-items-center justify-content-center flex-shrink-0"
+          style={{ color, backgroundColor: `color-mix(in srgb, ${color} 10%, white)` }}
+        >
+          <Icon icon={icon} width="22" height="22" />
+        </span>
+      </Card.Body>
+    </Card>
   );
 }
 
@@ -148,7 +158,7 @@ function DepartmentCard({ name, stat, selected, onSelect, onOpen }) {
   const stages = (s0.stages || []).map((x) => ({ no: x.stageNo, name: x.stageName ?? "-", n: x.n }));
 
   return (
-    <Card className="h-100 border-0" style={{ borderRadius: 14, borderTop: `4px solid ${ui.color}`, boxShadow: selected ? `0 0 0 2px ${ui.color}, 0 10px 24px -12px ${ui.color}` : "0 4px 14px -8px rgba(15,23,42,.35)" }}>
+    <Card className="h-100" style={{ borderRadius: 12, border: `1px solid ${selected ? ui.color : "#e5e7eb"}`, boxShadow: selected ? `0 0 0 3px color-mix(in srgb, ${ui.color} 16%, white)` : "0 1px 2px rgba(16,24,40,.05)" }}>
       <Card.Body className="d-flex flex-column gap-2">
         <div className="d-flex align-items-center gap-2" role="button" onClick={onSelect}>
           <span
@@ -183,30 +193,11 @@ function DepartmentCard({ name, stat, selected, onSelect, onOpen }) {
   );
 }
 
-const fmtDT = (v) => (v ? new Date(v).toLocaleString("en-GB", { day: "2-digit", month: "short", year: "numeric", hour: "numeric", minute: "2-digit" }) : "");
-// One labelled fact of the appointment card (nothing is shown when the value is empty)
-function Detail({ icon, label, children }) {
-  if (!children) return null;
-  return (
-    <div className="da-detail">
-      <span className="da-detail-l"><Icon icon={icon} width="14" height="14" /> {label}</span>
-      <span className="da-detail-v">{children}</span>
-    </div>
-  );
-}
-
 function DeptBadge({ name }) {
   const ui = getDepartmentUi(name);
-  const has = !!name;
-  const color = has ? ui.color : "#64748b";
   return (
-    <span
-      className="d-inline-flex align-items-center gap-1 rounded-pill fw-semibold"
-      style={{ color, background: `color-mix(in srgb, ${color} 12%, white)`, border: `1px solid color-mix(in srgb, ${color} 35%, white)`, padding: "2px 10px 2px 8px", fontSize: ".78rem", lineHeight: 1.4, maxWidth: "100%" }}
-      title={has ? `Department: ${name}` : "No department yet"}
-    >
-      <Icon icon={has ? ui.icon : "mdi:domain-off"} width="15" height="15" className="flex-shrink-0" />
-      <span className="text-truncate">{has ? name : "No department"}</span>
+    <span className="d-inline-flex align-items-center gap-1 fw-semibold small" style={{ color: ui.color }}>
+      <Icon icon={ui.icon} width="16" height="16" /> {name || "-"}
     </span>
   );
 }
@@ -252,15 +243,8 @@ function StageCell({ job, overdueHours }) {
 export default function AllDepartmentsDashboard() {
   const router = useRouter();
   const [dept, setDept] = useState("ALL");     // department filter ("ALL" or a department name)
-  const [status, setStatus] = useState("IN_PROGRESS"); // IN_PROGRESS (default) | COMPLETED | CANCELLED | TODAY | ALL
+  const [status, setStatus] = useState("ALL"); // ALL | IN_PROGRESS | COMPLETED | CANCELLED | TODAY
   const [appointment, setAppointment] = useState(""); // "" | ANY | TODAY | UPCOMING | PAST | NONE
-  const [view, setView] = useState("jobs");            // "jobs" | "appointments"
-  const [apptRange, setApptRange] = useState("TODAY"); // TODAY | TOMORROW | WEEK | UPCOMING | PAST | ALL | CUSTOM
-  const [aFrom, setAFrom] = useState("");                // custom appointment date range
-  const [aTo, setATo] = useState("");
-  const [aStatus, setAStatus] = useState("");            // "" (any) | IN_PROGRESS | COMPLETED | CANCELLED
-  const [from, setFrom] = useState(""); // created from (yyyy-mm-dd)
-  const [to, setTo] = useState("");     // created to (yyyy-mm-dd)
   const [overdue, setOverdue] = useState(false);       // only jobs whose current stage is open too long
   const [showFilters, setShowFilters] = useState(false); // phone: the filter selects are hidden behind the Filters button
   const [, setTick] = useState(0);                       // re-renders "updated 2 min ago"
@@ -272,21 +256,15 @@ export default function AllDepartmentsDashboard() {
   const [pageSize, setPageSize] = useState(10);
   const [page, setPage] = useState(1);
   useEffect(() => { const t = setTimeout(() => setDebouncedQ(q.trim()), 350); return () => clearTimeout(t); }, [q]);
-  useEffect(() => { setPage(1); }, [dept, status, appointment, overdue, debouncedQ, pageSize, from, to, view, apptRange, aFrom, aTo, aStatus]);
+  useEffect(() => { setPage(1); }, [dept, status, appointment, overdue, debouncedQ, pageSize]);
   useEffect(() => { const t = setInterval(() => setTick((n) => n + 1), 30000); return () => clearInterval(t); }, []);
 
   // Counts (KPIs, department cards) come from GET /jobs/summary; the table loads ONE page at a time from GET /jobs/page
   const { data: summary, isLoading, isError: summaryError, refetch: refetchSummary } = useGetJobsSummaryQuery(undefined, { pollingInterval: 30000 });
-  const isoD = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-  const dayPlus = (n) => { const d = new Date(); d.setDate(d.getDate() + n); return isoD(d); };
-  // Appointments view: the range chips decide the appointment date window (and the order: soonest first, past = latest first)
-  const apptWin = { TODAY: [dayPlus(0), dayPlus(0)], TOMORROW: [dayPlus(1), dayPlus(1)], WEEK: [dayPlus(0), dayPlus(6)], UPCOMING: [dayPlus(0), ""], PAST: ["", dayPlus(-1)], ALL: ["", ""], CUSTOM: [aFrom, aTo] }[apptRange];
-  const apptMode = view === "appointments";
-  const deptArg = dept === "ALL" ? "" : dept === NONE ? "__none__" : dept;
-  const queryArgs = apptMode
-    ? { page, pageSize, search: debouncedQ, department: deptArg, status: aStatus, appointment: "ANY", from: apptWin[0], to: apptWin[1], dateBy: "appointment", sort: apptRange === "PAST" ? "appt_desc" : "appt_asc" }
-    : { page, pageSize, search: debouncedQ, department: deptArg, status: status === "ALL" ? "" : status, appointment, overdue: overdue ? "1" : "", from, to };
-  const { data: pageData, isFetching, isError: pageError, refetch: refetchPage, fulfilledTimeStamp } = useGetJobsPageQuery(queryArgs, { pollingInterval: 30000 });
+  const { data: pageData, isFetching, isError: pageError, refetch: refetchPage, fulfilledTimeStamp } = useGetJobsPageQuery(
+    { page, pageSize, search: debouncedQ, department: dept === "ALL" ? "" : dept === NONE ? "__none__" : dept, status: status === "ALL" ? "" : status, appointment, overdue: overdue ? "1" : "" },
+    { pollingInterval: 30000 }
+  );
   const isError = summaryError || pageError;
   const refetch = () => { refetchSummary(); refetchPage(); };
 
@@ -306,190 +284,109 @@ export default function AllDepartmentsDashboard() {
   }, [summary]);
   const statOf = (n) => (summary?.departments ?? []).find((d) => (d.name || "").toLowerCase() === n.toLowerCase());
 
-  const kpi = { total: summary?.total ?? 0, active: summary?.active ?? 0, done: summary?.done ?? 0, appointments: summary?.appointments ?? 0, cancelled: summary?.cancelled ?? 0, today: summary?.today ?? 0, noDept: summary?.noDept ?? 0, overdue: summary?.overdue ?? 0 };
+  const kpi = { total: summary?.total ?? 0, active: summary?.active ?? 0, done: summary?.done ?? 0, today: summary?.today ?? 0, noDept: summary?.noDept ?? 0, overdue: summary?.overdue ?? 0 };
 
-  const sz = pageData?.pageSize ?? pageSize;              // the page size the SERVER used
-  const pageCount = Math.max(1, Math.ceil(total / sz));
+  const pageCount = Math.max(1, Math.ceil(total / pageSize));
   const current = Math.min(page, pageCount);
-  const firstShown = total === 0 ? 0 : (current - 1) * sz + 1;
-  const lastShown = Math.min(current * sz, total);
+  const firstShown = total === 0 ? 0 : (current - 1) * pageSize + 1;
+  const lastShown = Math.min(current * pageSize, total);
   const pageNumbers = useMemo(() => {
     const out = [];
     for (let n = 1; n <= pageCount; n++) if (n === 1 || n === pageCount || Math.abs(n - current) <= 1) out.push(n);
     return out;
   }, [pageCount, current]);
 
-  const pager = total > 0 && (
-            <div className="da-footer d-flex flex-wrap justify-content-between align-items-center gap-2 mt-3">
-              <div className="d-flex flex-wrap align-items-center gap-2 small text-muted">
-                <span>Rows</span>
-                <FormSelect size="sm" style={{ width: 80 }} value={sz} onChange={(e) => setPageSize(Number(e.target.value))} aria-label="Rows per page">
-                  {[10, 25].map((n) => <option key={n} value={n}>{n}</option>)}
-                </FormSelect>
-                <span>Showing {firstShown}-{lastShown} of {total}</span>
-              </div>
-              {pageCount > 1 && (
-                <Pagination size="sm" className="mb-0">
-                  <Pagination.Prev disabled={current === 1} onClick={() => setPage(current - 1)} />
-                  {pageNumbers.map((n, i) => (
-                    <span key={n} className="d-inline-flex">
-                      {i > 0 && n - pageNumbers[i - 1] > 1 && <Pagination.Ellipsis disabled />}
-                      <Pagination.Item active={n === current} onClick={() => setPage(n)}>{n}</Pagination.Item>
-                    </span>
-                  ))}
-                  <Pagination.Next disabled={current === pageCount} onClick={() => setPage(current + 1)} />
-                </Pagination>
-              )}
-            </div>
-          );
-
-  // ---- Appointments view: one clear agenda, grouped by day ----
-  const dayTitle = (iso) => {
-    if (iso === dayPlus(0)) return "Today";
-    if (iso === dayPlus(1)) return "Tomorrow";
-    const d = new Date(`${iso}T00:00:00`);
-    return isNaN(d) ? iso : d.toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long", year: "numeric" });
-  };
-  const timeText = (t) => { if (!t) return "—"; const [h, m] = String(t).split(":").map(Number); return `${((h + 11) % 12) + 1}:${String(m).padStart(2, "0")} ${h >= 12 ? "PM" : "AM"}`; };
-  const agendaDays = (() => { const m = new Map(); pageRows.forEach((j) => { const k = j.appointmentDate || "—"; if (!m.has(k)) m.set(k, []); m.get(k).push(j); }); return [...m.entries()]; })();
-  const apptChips = [["TODAY", "Today"], ["TOMORROW", "Tomorrow"], ["WEEK", "Next 7 days"], ["UPCOMING", "Upcoming"], ["PAST", "Past"], ["ALL", "All"]];
-  // In progress shows every running job; every other tab starts on TODAY (change or clear the dates to see more)
-  const todayIso = isoD(new Date());
-  const pickStatus = (st) => { setStatus(st); if (st === "IN_PROGRESS") { setFrom(""); setTo(""); } else { setFrom(todayIso); setTo(todayIso); } };
-  const reset = () => { setDept("ALL"); setStatus("IN_PROGRESS"); setAppointment(""); setOverdue(false); setQ(""); setFrom(""); setTo(""); };
-  const activeFilters = (dept !== "ALL" ? 1 : 0) + (status !== "IN_PROGRESS" ? 1 : 0) + (appointment ? 1 : 0) + (overdue ? 1 : 0) + (from || to ? 1 : 0);
+  const reset = () => { setDept("ALL"); setStatus("ALL"); setAppointment(""); setOverdue(false); setQ(""); };
+  const activeFilters = (dept !== "ALL" ? 1 : 0) + (status !== "ALL" ? 1 : 0) + (appointment ? 1 : 0) + (overdue ? 1 : 0);
   // quick tabs: one tap sets the filters
   const quick = [
-    { key: "live", label: "In progress", icon: "mdi:progress-wrench", count: kpi.active, on: status === "IN_PROGRESS" && !appointment && !overdue, go: () => { pickStatus("IN_PROGRESS"); setAppointment(""); setOverdue(false); } },
-    { key: "late", label: "Overdue", icon: "mdi:alert-circle-outline", count: kpi.overdue, danger: true, on: overdue, go: () => { pickStatus("IN_PROGRESS"); setAppointment(""); setOverdue(true); } },
-    { key: "appt", label: "Appointment today", icon: "mdi:calendar-check-outline", on: appointment === "TODAY" && !overdue, go: () => { pickStatus("IN_PROGRESS"); setAppointment("TODAY"); setOverdue(false); } },
-    { key: "walk", label: "Walk-in", icon: "mdi:walk", on: appointment === "NONE" && !overdue, go: () => { pickStatus("IN_PROGRESS"); setAppointment("NONE"); setOverdue(false); } },
-    { key: "done", label: "Completed", icon: "mdi:check-circle-outline", count: kpi.done, on: status === "COMPLETED" && !appointment && !overdue, go: () => { pickStatus("COMPLETED"); setAppointment(""); setOverdue(false); } },
-    { key: "cancel", label: "Cancelled", icon: "mdi:close-circle-outline", count: kpi.cancelled, on: status === "CANCELLED" && !appointment && !overdue, go: () => { pickStatus("CANCELLED"); setAppointment(""); setOverdue(false); } },
-    { key: "all", label: "All", icon: "mdi:format-list-bulleted", count: kpi.total, on: status === "ALL" && !appointment && !overdue, go: () => { pickStatus("ALL"); setAppointment(""); setOverdue(false); } },
+    { key: "all", label: "All", icon: "mdi:format-list-bulleted", on: status === "ALL" && !appointment && !overdue, go: () => { setStatus("ALL"); setAppointment(""); setOverdue(false); } },
+    { key: "live", label: "In progress", icon: "mdi:progress-wrench", count: kpi.active, on: status === "IN_PROGRESS" && !appointment && !overdue, go: () => { setStatus("IN_PROGRESS"); setAppointment(""); setOverdue(false); } },
+    { key: "late", label: "Overdue", icon: "mdi:alert-circle-outline", count: kpi.overdue, danger: true, on: overdue, go: () => { setStatus("ALL"); setAppointment(""); setOverdue(true); } },
+    { key: "appt", label: "Appointment today", icon: "mdi:calendar-check-outline", on: appointment === "TODAY" && !overdue, go: () => { setStatus("ALL"); setAppointment("TODAY"); setOverdue(false); } },
+    { key: "walk", label: "Walk-in", icon: "mdi:walk", on: appointment === "NONE" && !overdue, go: () => { setStatus("ALL"); setAppointment("NONE"); setOverdue(false); } },
   ];
 
   return (
-    <div style={{ maxWidth: 1680, marginInline: "auto" }}>
+    <>
       <style>{`
-        .da-kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); background: #fff; border-radius: 14px; box-shadow: 0 4px 14px -8px rgba(15,23,42,.35); overflow: hidden; }
-        .da-kpi-item { display: flex; align-items: center; justify-content: center; gap: 10px; padding: 8px 10px; min-height: 56px; border: 0; background: transparent; border-right: 1px solid #ececef; border-bottom: 3px solid transparent; color: #111; text-align: left; cursor: pointer; transition: background .15s; }
-        .da-kpi-item:last-child { border-right: 0; }
-        .da-kpi-item:hover { background: #f7f7f9; }
-        .da-kpi-item.on { background: color-mix(in srgb, var(--k) 8%, white); border-bottom-color: var(--k); }
-        .da-kpi-icon { width: 38px; height: 38px; border-radius: 10px; align-items: center; justify-content: center; flex-shrink: 0; color: var(--k); background: color-mix(in srgb, var(--k) 12%, white); }
-        .da-kpi-text { display: flex; flex-direction: column; min-width: 0; line-height: 1.1; }
-        .da-kpi-value { font-size: 1.35rem; font-weight: 700; }
-        .da-kpi-label { font-size: .75rem; color: #6b7280; margin-top: 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-        .da-title { font-size: 1.5rem; }
-        .da-bar .progress-bar { background: linear-gradient(90deg,#c8102e,#111); }
-        .da-filters .form-control, .da-filters .form-select { min-height: 46px; border-radius: 12px; border: 1.5px solid #c4c4ca; background-color: #fff; }
-        .da-filters .form-control:focus, .da-filters .form-select:focus { border-color: #c8102e; box-shadow: 0 0 0 4px rgba(200,16,46,.15); }
-        .da-filters .input-group-text { min-height: 46px; border: 1.5px solid #c4c4ca; border-right: 0; border-radius: 12px 0 0 12px; background: #fde8ea; color: #c8102e; }
-        .da-filters .input-group .form-control { border-left: 0; border-radius: 0 12px 12px 0; }
-        .da-btn-dark { color: #fff !important; border: 0 !important; border-radius: 10px; font-weight: 600; background: linear-gradient(135deg,#000000 0%,#1c1c1c 50%,#3d3d3d 100%); box-shadow: inset 0 -3px 0 #c8102e; }
-        .da-btn-dark:hover { filter: brightness(1.25); }
-        .da-tile { background: #fff !important; color: #111827 !important; border: 1px solid #e5e7eb !important; border-left: 4px solid #c8102e !important; border-radius: 12px; box-shadow: 0 2px 8px -4px rgba(15,23,42,.25); transition: background .15s, box-shadow .15s, transform .15s; }
-        .da-tile:hover { background: #f3f4f6 !important; box-shadow: 0 6px 16px -8px rgba(15,23,42,.35); transform: translateY(-1px); }
-        .da-tile-icon { color: #c8102e; }
-        .da-table { border-collapse: separate; border-spacing: 0; }
-        .da-table { width: 100%; font-size: .86rem; table-layout: fixed; }
+        /* Jobs Dashboard: neutral surfaces, slate text, ONE accent (brand red) for the current selection, semantic colours for status only */
+        .da-title { font-size: 1.4rem; font-weight: 700; color: #111827; letter-spacing: -.01em; }
+        .da-head { padding: 4px 0 2px; }
+        .da-head-ic { width: 44px; height: 44px; border-radius: 12px; background: #fff; border: 1px solid #e5e7eb; color: #c8102e; box-shadow: 0 1px 2px rgba(16,24,40,.05); }
+        .da-kpi { transition: box-shadow .15s, border-color .15s; } .da-kpi:hover { border-color: #cbd5e1 !important; }
+        .da-kpi-label { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: .72rem; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: #6b7280; }
+        .da-kpi-value { font-size: 1.7rem; color: #111827; font-variant-numeric: tabular-nums; }
+        .da-kpi-icon { width: 40px; height: 40px; }
+        .da-bar .progress-bar { background: #c8102e; } .da-bar { background: #eef0f3; }
+        .da-toggle { min-height: 46px; background: #fff; color: #111827; border: 1px solid #e5e7eb; border-radius: 12px; box-shadow: 0 1px 2px rgba(16,24,40,.05); font-weight: 600; }
+        .da-toggle:hover { background: #f9fafb; border-color: #d1d5db; }
+        .da-filters .form-control, .da-filters .form-select { min-height: 42px; border-radius: 10px; border: 1px solid #d1d5db; background-color: #fff; font-size: .9rem; }
+        .da-filters .form-control:focus, .da-filters .form-select:focus { border-color: #9ca3af; box-shadow: 0 0 0 3px rgba(17,24,39,.08); }
+        .da-filters .input-group-text { min-height: 42px; border: 1px solid #d1d5db; border-right: 0; border-radius: 10px 0 0 10px; background: #fff; color: #6b7280; }
+        .da-filters .input-group .form-control { border-left: 0; border-radius: 0 10px 10px 0; }
+        .da-table { border-collapse: separate; border-spacing: 0; width: 100%; font-size: .86rem; table-layout: fixed; }
         .da-table td { overflow-wrap: anywhere; }
         .da-table td:last-child > div { flex-wrap: wrap; }   /* action buttons wrap instead of overflowing */
-        .da-table tbody td { vertical-align: top !important; }
-        .da-table thead th { background: #111; color: #fff; font-size: .7rem; letter-spacing: .05em; text-transform: uppercase; font-weight: 700; padding: 9px 8px; border: 0; white-space: nowrap; }
-        .da-table thead th:first-child { box-shadow: inset 4px 0 0 #c8102e; }
-        .da-table tbody td { padding: 8px 8px; border-bottom: 1px solid #ececef; vertical-align: middle; background: #fff; }
-        .da-table tbody tr:nth-child(even) td { background: #fafafb; }
-        .da-table tbody tr:hover td { background: #f3f4f6; }
-        .da-table tbody tr.da-up td { background: #ecfdf3; }
-        .da-table tbody tr.da-up td:first-child { box-shadow: inset 5px 0 0 #16a34a; }
-        .da-table tbody tr.da-up:hover td { background: #d1fae5; }
-        .da-table tbody tr.da-today td { background: #fff1f2; }
-        .da-table tbody tr.da-today td:first-child { box-shadow: inset 5px 0 0 #c8102e; }
-        .da-table tbody tr.da-today:hover td { background: #ffe0e4; }
-        .da-m-card.da-up { background: #ecfdf3 !important; border-left-color: #16a34a !important; }
-        .da-m-card.da-today { background: #fff1f2 !important; }
-        .da-jobno { display: inline-block; background: #111; color: #fff; border-radius: 8px; padding: 4px 10px; font-weight: 700; font-size: .82rem; box-shadow: inset 3px 0 0 #c8102e; }
-        .da-plate { display: inline-flex; background: #facc15; color: #111; border: 1.5px solid #111; border-radius: 6px; padding: 1px 8px; font-weight: 800; font-size: .78rem; letter-spacing: .05em; white-space: nowrap; }
-        .da-avatar { width: 32px; height: 32px; border-radius: 50%; background: linear-gradient(135deg,#111,#c8102e); color: #fff; font-weight: 700; display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; }
-        .da-m-card { border: 1px solid #e3e3e6 !important; border-left: 4px solid #c8102e !important; border-radius: 12px !important; }
-        .da-page .pagination .page-item.active .page-link { background: #c8102e; border-color: #c8102e; color: #fff; }
-        .da-page .pagination .page-link { color: #111; }
+        .da-table thead th { background: #f9fafb; color: #6b7280; font-size: .7rem; letter-spacing: .06em; text-transform: uppercase; font-weight: 600; padding: 10px 10px; border: 0; border-top: 1px solid #e5e7eb; border-bottom: 1px solid #e5e7eb; white-space: nowrap; }
+        .da-table thead th:first-child { border-left: 1px solid #e5e7eb; border-top-left-radius: 10px; } .da-table thead th:last-child { border-right: 1px solid #e5e7eb; border-top-right-radius: 10px; }
+        .da-table tbody td { padding: 12px 10px; border-bottom: 1px solid #f0f1f3; vertical-align: top !important; background: #fff; }
+        .da-table tbody tr:hover td { background: #f9fafb; }
+        .da-table tbody tr.da-up td:first-child { box-shadow: inset 3px 0 0 #16a34a; }
+        .da-table tbody tr.da-today td { background: #fffbeb; } .da-table tbody tr.da-today:hover td { background: #fef3c7; }
+        .da-table tbody tr.da-today td:first-child { box-shadow: inset 3px 0 0 #c8102e; }
+        .da-m-card { border: 1px solid #e5e7eb !important; border-radius: 12px !important; box-shadow: 0 1px 2px rgba(16,24,40,.05); }
+        .da-m-card.da-up { border-left: 3px solid #16a34a !important; }
+        .da-m-card.da-today { background: #fffbeb !important; border-left: 3px solid #c8102e !important; }
+        .da-jobno { white-space: nowrap; display: inline-block; background: #f3f4f6; color: #111827; border: 1px solid #e5e7eb; border-radius: 6px; padding: 2px 8px; font-weight: 700; font-size: .8rem; font-variant-numeric: tabular-nums; letter-spacing: .01em; }
+        .da-plate { display: inline-flex; background: #fde047; color: #111; border: 1px solid #a16207; border-radius: 5px; padding: 0 7px; font-weight: 800; font-size: .76rem; letter-spacing: .05em; white-space: nowrap; }
+        .da-avatar { width: 32px; height: 32px; border-radius: 50%; background: #eef0f3; color: #374151; font-weight: 700; display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; }
+        .da-page .pagination .page-item.active .page-link { background: #111827; border-color: #111827; color: #fff; }
+        .da-page .pagination .page-link { color: #374151; border-color: #e5e7eb; }
         .da-contact { display: inline-flex; align-items: center; justify-content: center; border-radius: 50%; color: #fff !important; text-decoration: none; }
-        .da-call { background: #111; box-shadow: inset 0 -2px 0 #c8102e; }
-        .da-wa { background: #16a34a; }
-        .da-stuck { color: #b91c1c; background: #fee2e2; border: 1px solid #fecaca; border-radius: 999px; padding: 0 8px; font-size: .75rem; font-weight: 700; }
-        .da-chips { display: flex; gap: 6px; overflow-x: auto; padding: 2px 2px 8px; scrollbar-width: none; }
+        .da-call { background: #374151; } .da-wa { background: #16a34a; }
+        .da-stuck { color: #b91c1c; background: #fee2e2; border: 1px solid #fecaca; border-radius: 999px; padding: 0 8px; font-size: .75rem; font-weight: 600; }
+        .da-chips { display: flex; gap: 6px; overflow-x: auto; padding: 2px 2px 12px; scrollbar-width: none; }
         .da-chips::-webkit-scrollbar { display: none; }
-        .da-chip { flex: 0 0 auto; display: inline-flex; align-items: center; gap: 6px; min-height: 40px; padding: 0 14px; border-radius: 999px; border: 1.5px solid #c4c4ca; background: #fff; color: #111; font-weight: 600; font-size: .85rem; white-space: nowrap; }
-        .da-chip.on { background: #111; color: #fff; border-color: #111; box-shadow: inset 0 -3px 0 #c8102e; }
-        .da-chip.danger:not(.on) { color: #b91c1c; border-color: #fecaca; background: #fff5f5; }
-        .da-chip .da-n { background: #c8102e; color: #fff; border-radius: 999px; padding: 0 7px; font-size: .72rem; line-height: 18px; }
-        .da-skel { position: relative; overflow: hidden; background: #ececef; border-radius: 8px; }
+        .da-chip { flex: 0 0 auto; display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding: 0 12px; border-radius: 999px; border: 1px solid #e5e7eb; background: #fff; color: #374151; font-weight: 500; font-size: .84rem; white-space: nowrap; transition: background .15s, border-color .15s; }
+        .da-chip:hover { background: #f9fafb; border-color: #d1d5db; }
+        .da-chip.on { background: #111827; color: #fff; border-color: #111827; }
+        .da-chip.danger:not(.on) { color: #b91c1c; border-color: #fecaca; background: #fff; }
+        .da-chip .da-n, .da-n { background: #c8102e; color: #fff; border-radius: 999px; padding: 0 7px; font-size: .7rem; line-height: 17px; font-weight: 600; }
+        .da-skel { position: relative; overflow: hidden; background: #eef0f3; border-radius: 8px; }
         .da-skel::after { content: ""; position: absolute; inset: 0; transform: translateX(-100%); background: linear-gradient(90deg, transparent, rgba(255,255,255,.7), transparent); animation: da-shimmer 1.2s infinite; }
         @keyframes da-shimmer { 100% { transform: translateX(100%); } }
         .da-sticky { background: #fff; }
-        @media (min-width: 1200px) { .da-table thead th { position: sticky; top: 0; z-index: 2; } }
-        .da-views { display: inline-flex; gap: 4px; padding: 4px; background: #ececef; border-radius: 12px; }
-        .da-view { display: inline-flex; align-items: center; gap: 8px; min-height: 42px; padding: 0 18px; border: 0; border-radius: 9px; background: transparent; color: #374151; font-weight: 600; }
-        .da-view.on { background: #fff; color: #111; box-shadow: 0 1px 4px rgba(15,23,42,.18), inset 0 -3px 0 #c8102e; }
-        .da-view .da-n { background: #c8102e; color: #fff; border-radius: 999px; padding: 0 7px; font-size: .72rem; line-height: 18px; }
-        .da-agenda-day { display: flex; align-items: center; gap: 8px; font-weight: 700; font-size: .85rem; letter-spacing: .03em; text-transform: uppercase; color: #111; padding: 8px 4px; position: sticky; top: 0; z-index: 4; background: #f6f6f7; }
-        .da-agenda-card { display: grid; grid-template-columns: 96px minmax(0, 1fr) auto; gap: 14px; align-items: start; background: #fff; border: 1px solid #e3e3e6; border-left: 4px solid #16a34a; border-radius: 12px; padding: 12px; margin-bottom: 8px; box-shadow: 0 1px 2px rgba(16,24,40,.05); }
-        .da-agenda-card.today { border-left-color: #c8102e; }
-        .da-agenda-card.past { border-left-color: #94a3b8; }
-        .da-agenda-time { background: #111; color: #fff; border-radius: 10px; text-align: center; padding: 10px 4px; font-weight: 700; font-size: .95rem; box-shadow: inset 0 -3px 0 #c8102e; }
-        .da-agenda-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(215px, 1fr)); gap: 8px 18px; margin-top: 10px; padding-top: 10px; border-top: 1px dashed #e3e3e6; }
-        .da-detail { display: flex; flex-direction: column; min-width: 0; line-height: 1.25; }
-        .da-detail-l { font-size: .7rem; font-weight: 600; letter-spacing: .03em; text-transform: uppercase; color: #8a8f98; display: inline-flex; align-items: center; gap: 4px; }
-        .da-detail-v { font-size: .86rem; font-weight: 600; color: #111; overflow-wrap: anywhere; }
-        .da-agenda-facts { display: flex; flex-wrap: wrap; gap: 4px 18px; margin-top: 8px; font-size: .82rem; color: #6b7280; }
-        .da-agenda-facts b { color: #111; font-weight: 600; }
-        .da-agenda-matter { margin-top: 8px; padding: 6px 10px; background: #f9fafb; border-left: 3px solid #d1d5db; border-radius: 6px; font-size: .82rem; font-style: italic; }
-        .da-agenda-actions { display: flex; flex-direction: column; align-items: flex-end; gap: 8px; }
+        @media (prefers-reduced-motion: reduce) { .da-skel::after { animation: none; } }
         @media (max-width: 767.98px) {
-          .da-views { display: flex; } .da-view { flex: 1; justify-content: center; padding: 0 8px; }
-          .da-agenda-card { grid-template-columns: 1fr; }
-          .da-agenda-time { display: inline-block; justify-self: start; padding: 6px 16px; }
-          .da-agenda-actions { flex-direction: row; align-items: center; justify-content: space-between; flex-wrap: wrap; }
-        }
-        .da-cards { display: grid; grid-template-columns: 1fr; gap: 10px; }
-        @media (min-width: 768px) { .da-chips { flex-wrap: wrap; overflow-x: visible; } }   /* job cards: always ONE per row below 1200px */
-        .da-footer .pagination { flex-wrap: wrap; }
-        @media (max-width: 767.98px) {
-          .da-chip { min-height: 44px; }
-          .da-footer .page-link { min-width: 44px; min-height: 44px; display: inline-flex; align-items: center; justify-content: center; }
-        }
-        @media (max-width: 767.98px) {
-          .da-sticky { position: sticky; top: 0; z-index: 6; padding: 8px 0; margin-top: -8px; box-shadow: 0 6px 10px -8px rgba(15,23,42,.35); }
+          .da-sticky { position: sticky; top: 0; z-index: 6; padding: 8px 0; margin-top: -8px; box-shadow: 0 6px 10px -8px rgba(15,23,42,.25); }
           .da-m-card .btn, .da-m-card .dropdown-toggle { min-height: 44px; font-weight: 600; }
-          .da-filter-btn { min-height: 46px; border-radius: 12px; white-space: nowrap; }
-          .da-kpi-item { flex-direction: column; gap: 0; padding: 8px 2px; min-height: 58px; }
-          .da-kpi-text { align-items: center; }
-          .da-kpi-value { font-size: 1.15rem; }
-          .da-kpi-label { font-size: .68rem; }
+          .da-filter-btn { min-height: 42px; border-radius: 10px; white-space: nowrap; }
+          .da-kpi-icon { width: 34px; height: 34px; } .da-kpi-icon svg { width: 18px; height: 18px; }
+          .da-kpi-value { font-size: 1.4rem; }
+          .da-kpi-label { font-size: .64rem; letter-spacing: .03em; }
           .da-title { font-size: 1.2rem; }
+          .da-head-ic { width: 38px; height: 38px; }
           .da-count { text-align: left !important; }
           .da-footer { justify-content: center !important; }
         }
       `}</style>
       {/* Header */}
-      <div className="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2 px-3 px-md-4 py-2 py-md-3 text-white" style={{ background: "linear-gradient(135deg,#0a0a0a 0%,#7a0a14 55%,#c8102e 100%)", borderRadius: 16, boxShadow: "0 10px 26px -12px rgba(200,16,46,.55)" }}>
+      <div className="da-head d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
         <div className="d-flex align-items-center gap-3">
-          <Icon icon="mdi:view-dashboard-outline" width="34" height="34" />
+          <span className="da-head-ic d-inline-flex align-items-center justify-content-center"><Icon icon="mdi:view-dashboard-outline" width="26" height="26" /></span>
           <div>
-            <h4 className="da-title mb-0 text-white">Jobs Dashboard</h4>
-            <small style={{ color: "rgba(255,255,255,.75)" }}>{ownJobsOnly ? "Your jobs" : "All departments"} · refreshes every 30 seconds{updatedText ? ` · updated ${updatedText}` : ""}</small>
+            <h4 className="da-title mb-0">Jobs Dashboard</h4>
+            <small className="text-muted">{ownJobsOnly ? "Your jobs" : "All departments"} · refreshes every 30 seconds{updatedText ? ` · updated ${updatedText}` : ""}</small>
           </div>
         </div>
         <div className="d-flex gap-2">
           {can("repairtype.manage") && (
-            <Button size="sm" className="da-btn-dark d-inline-flex align-items-center gap-1 px-3" style={{ minHeight: 40 }} onClick={() => setShowRepairTypes(true)}>
+            <Button size="sm" variant="outline-dark" className="d-inline-flex align-items-center gap-1 px-3 fw-semibold" style={{ minHeight: 40, borderRadius: 10 }} onClick={() => setShowRepairTypes(true)}>
               <Icon icon="mdi:wrench-cog-outline" width="18" height="18" /> Repair Type
             </Button>
           )}
-          <Button variant="light" size="sm" className="d-inline-flex align-items-center gap-1 px-3 fw-semibold border-0" style={{ minHeight: 40, borderRadius: 10 }} onClick={refetch} disabled={isFetching}>
+          <Button variant="dark" size="sm" className="d-inline-flex align-items-center gap-1 px-3 fw-semibold" style={{ minHeight: 40, borderRadius: 10 }} onClick={refetch} disabled={isFetching}>
             {isFetching ? <Spinner size="sm" /> : <Icon icon="mdi:refresh" width="18" height="18" />} <span className="d-none d-sm-inline">Refresh</span>
           </Button>
         </div>
@@ -502,60 +399,43 @@ export default function AllDepartmentsDashboard() {
       {isError && <div className="alert alert-danger py-2">Could not load the jobs. <Button size="sm" variant="link" onClick={refetch}>Try again</Button></div>}
 
       {/* KPI row (click to filter the table) */}
-      <div className="da-kpis mb-2">
-        <Kpi icon="mdi:clipboard-list-outline" label="All jobs" value={kpi.total} color="#111111" active={status === "ALL"} onClick={() => pickStatus("ALL")} />
-        <Kpi icon="mdi:progress-wrench" label="In progress" value={kpi.active} color="#c8102e" active={status === "IN_PROGRESS"} onClick={() => pickStatus("IN_PROGRESS")} />
-        <Kpi icon="mdi:check-circle-outline" label="Completed" value={kpi.done} color="#16a34a" active={status === "COMPLETED"} onClick={() => pickStatus("COMPLETED")} />
-        <Kpi icon="mdi:calendar-today" label="Created today" value={kpi.today} color="#d97706" active={status === "TODAY"} onClick={() => pickStatus("TODAY")} />
-      </div>
-
-      {/* secondary row: scheduled free inspections | departments overview (stacked on a phone) */}
-      <Row className="g-2 mb-2 align-items-start">
-        <Col xs={12} lg={6}>
-          {/* Free inspections the customers agreed to (Mechanical + Wash) */}
-          <FreeInspectionSchedulePanel />
-        </Col>
-        <Col xs={12} lg={6}>
+      <Row className="g-2 g-md-3 mb-3">
+        <Col xs={6} md={3}><Kpi icon="mdi:clipboard-list-outline" label="All jobs" value={kpi.total} color="#111111" active={status === "ALL"} onClick={() => setStatus("ALL")} /></Col>
+        <Col xs={6} md={3}><Kpi icon="mdi:progress-wrench" label="In progress" value={kpi.active} color="#c8102e" active={status === "IN_PROGRESS"} onClick={() => setStatus("IN_PROGRESS")} /></Col>
+        <Col xs={6} md={3}><Kpi icon="mdi:check-circle-outline" label="Completed" value={kpi.done} color="#16a34a" active={status === "COMPLETED"} onClick={() => setStatus("COMPLETED")} /></Col>
+        <Col xs={6} md={3}><Kpi icon="mdi:calendar-today" label="Created today" value={kpi.today} color="#d97706" active={status === "TODAY"} onClick={() => setStatus("TODAY")} /></Col>
+      </Row>
 
       {/* One card per department (closed by default) */}
       <button
         type="button"
-        className="btn da-tile w-100 d-flex align-items-center gap-2 text-start px-3"
-        style={{ minHeight: 56 }}
-        aria-haspopup="dialog"
-        onClick={() => setShowDepts(true)}
+        className="btn da-toggle w-100 d-flex align-items-center gap-2 mb-3 text-start px-3"
+        style={{ minHeight: 48 }}
+        aria-expanded={showDepts}
+        onClick={() => setShowDepts((v) => !v)}
       >
-        <Icon icon="mdi:domain" width="22" height="22" className="da-tile-icon" />
-        <span className="fw-semibold">Departments overview</span>
-        <span className="small text-muted">{deptNames.length} departments</span>
-        <Icon icon="mdi:open-in-new" width="18" height="18" className="ms-auto text-muted" />
+        <Icon icon="mdi:domain" width="20" height="20" />
+        <span className="fw-semibold text-nowrap">Departments overview</span>
+        <span className="small text-muted text-nowrap d-none d-sm-inline">{deptNames.length} departments</span>
+        <Icon icon={showDepts ? "mdi:chevron-up" : "mdi:chevron-down"} width="22" height="22" className="ms-auto" />
       </button>
-        </Col>
-      </Row>
-      <Modal show={showDepts} onHide={() => setShowDepts(false)} size="xl" centered scrollable>
-        <Modal.Header closeButton style={{ borderBottom: "3px solid #c8102e" }}>
-          <Modal.Title as="h5" className="d-flex align-items-center gap-2"><Icon icon="mdi:domain" width="24" height="24" style={{ color: "#c8102e" }} /> Departments overview <small className="text-muted fs-6">{deptNames.length} departments</small></Modal.Title>
-        </Modal.Header>
-        <Modal.Body>
-          {isLoading ? (
-            <div className="text-center py-5"><Spinner /></div>
-          ) : (
-            <Row className="g-3">
-              {deptNames.map((n) => (
-                <Col key={n} xs={12} md={6} xl={4}>
-                  <DepartmentCard
-                    name={n}
-                    stat={statOf(n)}
-                    selected={dept.toLowerCase() === n.toLowerCase()}
-                    onSelect={() => { setDept((cur) => (cur.toLowerCase() === n.toLowerCase() ? "ALL" : n)); setShowDepts(false); }}
-                    onOpen={() => { setShowDepts(false); router.push(`/${slugOf(n)}`); }}
-                  />
-                </Col>
-              ))}
-            </Row>
-          )}
-        </Modal.Body>
-      </Modal>
+      {!showDepts ? null : isLoading ? (
+        <div className="text-center py-5"><Spinner /></div>
+      ) : (
+        <Row className="g-3 mb-4">
+          {deptNames.map((n) => (
+            <Col key={n} xs={12} md={6} xl={4} xxl>
+              <DepartmentCard
+                name={n}
+                stat={statOf(n)}
+                selected={dept.toLowerCase() === n.toLowerCase()}
+                onSelect={() => setDept((cur) => (cur.toLowerCase() === n.toLowerCase() ? "ALL" : n))}
+                onOpen={() => router.push(`/${slugOf(n)}`)}
+              />
+            </Col>
+          ))}
+        </Row>
+      )}
 
       {kpi.noDept > 0 && (
         <div className="alert alert-warning d-flex flex-wrap align-items-center gap-2 py-2">
@@ -565,117 +445,8 @@ export default function AllDepartmentsDashboard() {
         </div>
       )}
 
-      {/* view switch: Jobs | Appointments */}
-      <div className="da-views mb-2" role="tablist" aria-label="Dashboard view">
-        <button type="button" role="tab" aria-selected={!apptMode} className={`da-view ${!apptMode ? "on" : ""}`} onClick={() => setView("jobs")}>
-          <Icon icon="mdi:clipboard-list-outline" width="20" height="20" /> Jobs
-        </button>
-        <button type="button" role="tab" aria-selected={apptMode} className={`da-view ${apptMode ? "on" : ""}`} onClick={() => setView("appointments")}>
-          <Icon icon="mdi:calendar-clock-outline" width="20" height="20" /> Appointments {kpi.appointments > 0 && <span className="da-n">{kpi.appointments}</span>}
-        </button>
-      </div>
-
-      {apptMode && (
-        <Card className="da-page mb-3" style={{ borderRadius: 16, border: "1px solid #e3e3e6", boxShadow: "0 10px 30px -14px rgba(15,23,42,.35)" }}>
-          <Card.Body className="p-2 p-md-3 da-filters">
-            <div className="da-chips" role="tablist" aria-label="Appointment range">
-              {apptChips.map(([k, l]) => (
-                <button key={k} type="button" role="tab" aria-selected={apptRange === k} className={`da-chip ${apptRange === k ? "on" : ""}`} onClick={() => { setApptRange(k); setAFrom(""); setATo(""); }}>{l}</button>
-              ))}
-            </div>
-            <Row className="g-2 align-items-end">
-              <Col xs={12} lg={4}>
-                <InputGroup>
-                  <InputGroup.Text><Icon icon="mdi:magnify" width="18" height="18" /></InputGroup.Text>
-                  <FormControl placeholder="Search job no, customer, vehicle, sales officer…" value={q} onChange={(e) => setQ(e.target.value)} />
-                </InputGroup>
-              </Col>
-              <Col xs={6} lg={2}>
-                <label className="form-label small fw-semibold text-muted mb-1">From date</label>
-                <FormControl type="date" value={apptRange === "CUSTOM" ? aFrom : apptWin[0]} max={(apptRange === "CUSTOM" ? aTo : apptWin[1]) || undefined} onChange={(e) => { setAFrom(e.target.value); setATo(apptRange === "CUSTOM" ? aTo : apptWin[1]); setApptRange("CUSTOM"); }} aria-label="Appointment from date" />
-              </Col>
-              <Col xs={6} lg={2}>
-                <label className="form-label small fw-semibold text-muted mb-1">To date</label>
-                <FormControl type="date" value={apptRange === "CUSTOM" ? aTo : apptWin[1]} min={(apptRange === "CUSTOM" ? aFrom : apptWin[0]) || undefined} onChange={(e) => { setATo(e.target.value); setAFrom(apptRange === "CUSTOM" ? aFrom : apptWin[0]); setApptRange("CUSTOM"); }} aria-label="Appointment to date" />
-              </Col>
-              <Col xs={6} lg={2}>
-                <FormSelect value={dept} onChange={(e) => setDept(e.target.value)} aria-label="Department">
-                  <option value="ALL">All departments</option>
-                  {deptNames.map((n) => <option key={n} value={n}>{n}</option>)}
-                  <option value={NONE}>No department yet</option>
-                </FormSelect>
-              </Col>
-              <Col xs={6} lg={2}>
-                <FormSelect value={aStatus} onChange={(e) => setAStatus(e.target.value)} aria-label="Job status">
-                  <option value="">Any job status</option>
-                  <option value="IN_PROGRESS">In progress</option>
-                  <option value="COMPLETED">Completed</option>
-                  <option value="CANCELLED">Cancelled</option>
-                </FormSelect>
-              </Col>
-            </Row>
-            <div className="d-flex flex-wrap align-items-center justify-content-between gap-2 mt-2 small text-muted">
-              <span>{isFetching && !pageData ? "Loading…" : `${total} appointment${total === 1 ? "" : "s"}`}{(dept !== "ALL" || q || aStatus || apptRange === "CUSTOM") && <Button size="sm" variant="link" onClick={() => { setDept("ALL"); setQ(""); setAStatus(""); setApptRange("TODAY"); setAFrom(""); setATo(""); }}>Clear</Button>}</span>
-            </div>
-          </Card.Body>
-        </Card>
-      )}
-
-      {apptMode && (
-        <div className="mb-3">
-          {loadingFirst && [0, 1, 2].map((n) => <div key={n} className="da-skel mb-2" style={{ height: 96, borderRadius: 12 }} />)}
-          {!loadingFirst && pageRows.length === 0 && <Card className="da-page" style={{ borderRadius: 16 }}><EmptyState filtered onClear={() => { setDept("ALL"); setQ(""); setAStatus(""); setApptRange("TODAY"); setAFrom(""); setATo(""); }} /></Card>}
-          {!loadingFirst && agendaDays.map(([day, list]) => (
-            <div key={day} className="mb-3">
-              <div className="da-agenda-day"><Icon icon="mdi:calendar" width="18" height="18" /> {dayTitle(day)} <span className="da-n" style={{ background: day === dayPlus(0) ? "#c8102e" : "#111", color: "#fff", borderRadius: 999, padding: "0 8px", fontSize: ".72rem" }}>{list.length}</span></div>
-              {list.map((j) => (
-                <div key={j.id} className={`da-agenda-card ${day === dayPlus(0) ? "today" : day < dayPlus(0) ? "past" : ""}`}>
-                  <div className="da-agenda-time">{timeText(j.appointmentTime)}</div>
-                  <div style={{ minWidth: 0 }}>
-                    <div className="d-flex flex-wrap align-items-center gap-2">
-                      {j.regNo && <span className="da-plate">{j.regNo}</span>}
-                      <span className="fw-bold text-break">{j.customerName}</span>
-                      <span className="da-jobno">{j.jobNo}</span>
-                      <DeptBadge name={j.departmentName} />
-                    </div>
-                    <div className="da-agenda-grid">
-                      <Detail icon="mdi:calendar-clock" label="Appointment">{dayTitle(day)}{j.appointmentTime ? ` · ${timeText(j.appointmentTime)}` : ""}</Detail>
-                      <Detail icon="mdi:domain" label="Appointment dept">{j.appointmentDepartmentName}</Detail>
-                      <Detail icon="mdi:account-tie-outline" label="Sales officer">{j.salesOfficer}</Detail>
-                      <Detail icon="mdi:phone-outline" label="Customer phone">{j.contactNumber}</Detail>
-                      <Detail icon="mdi:account-outline" label="Consultant">{j.consultantName}{j.consultantMobile ? ` · ${j.consultantMobile}` : ""}</Detail>
-                      <Detail icon="mdi:account-group-outline" label="Team">{j.teamName}</Detail>
-                      <Detail icon="mdi:garage-variant" label="Bay">{j.bayName}</Detail>
-                      <Detail icon="mdi:briefcase-plus-outline" label="Job created">{fmtDT(j.createdAt)}</Detail>
-                      <Detail icon="mdi:rocket-launch-outline" label="Job activated">{fmtDT(j.activatedAt)}</Detail>
-                      <Detail icon="mdi:play-circle-outline" label="Started">{j.startedAt ? `${fmtDT(j.startedAt)}${j.startedByName ? ` · ${j.startedByName}` : ""}` : ""}</Detail>
-                      <Detail icon="mdi:update" label="Last update">{fmtDT(j.updatedAt)}</Detail>
-                    </div>
-                    {j.customerMatter && <div className="da-agenda-matter"><b className="d-block small text-muted fst-normal">Customer concern</b>“{j.customerMatter}”</div>}
-                    <div className="mt-2 d-flex flex-wrap align-items-start gap-3">
-                      <div style={{ minWidth: 220, flex: "1 1 220px" }}><StageCell job={j} overdueHours={overdueHours} /></div>
-                      {j.totalStages > 0 && (
-                        <div style={{ minWidth: 160, flex: "1 1 160px" }}>
-                          <div className="small text-muted mb-1">Progress · {j.completedStages}/{j.totalStages} stages</div>
-                          <ProgressBar now={Math.round((100 * j.completedStages) / j.totalStages)} style={{ height: 8 }} variant={j.status === "CANCELLED" ? "secondary" : j.status === "COMPLETED" ? "success" : "danger"} />
-                        </div>
-                      )}
-                    </div>
-                  </div>
-                  <div className="da-agenda-actions">
-                    <ContactButtons job={j} size={36} />
-                    <JobActionsCell job={j} />
-                  </div>
-                </div>
-              ))}
-            </div>
-          ))}
-          <Card className="da-page" style={{ borderRadius: 16 }}><Card.Body className="py-2">{pager || <small className="text-muted">No appointments.</small>}</Card.Body></Card>
-        </div>
-      )}
-
       {/* Filters */}
-      {!apptMode && <Card className="border-0 da-page" style={{ borderRadius: 16, boxShadow: "0 10px 30px -14px rgba(15,23,42,.35)" }}>
+      <Card className="da-page" style={{ borderRadius: 12, border: "1px solid #e5e7eb", boxShadow: "0 1px 2px rgba(16,24,40,.05)" }}>
         <Card.Body className="p-2 p-md-3 da-filters">
           {/* quick tabs: one tap sets the filters (swipe sideways on a phone) */}
           <div className="da-chips" role="tablist" aria-label="Quick filters">
@@ -686,8 +457,8 @@ export default function AllDepartmentsDashboard() {
               </button>
             ))}
           </div>
-          <Row className="g-2 align-items-center mb-2">
-            <Col xs={12} lg={4}>
+          <Row className="g-2 align-items-center mb-3">
+            <Col xs={12} md={3}>
               <div className="da-sticky d-flex gap-2">
                 <InputGroup>
                   <InputGroup.Text><Icon icon="mdi:magnify" width="18" height="18" /></InputGroup.Text>
@@ -695,28 +466,28 @@ export default function AllDepartmentsDashboard() {
                 </InputGroup>
                 <Button variant={showFilters || activeFilters ? "dark" : "outline-dark"} className="d-md-none da-filter-btn d-inline-flex align-items-center gap-1" onClick={() => setShowFilters((v) => !v)} aria-expanded={showFilters}>
                   <Icon icon="mdi:filter-variant" width="20" height="20" />
-                  {activeFilters > 0 && <span className="da-n" style={{ background: "#c8102e", color: "#fff", borderRadius: 999, padding: "0 7px", fontSize: ".72rem" }}>{activeFilters}</span>}
+                  {activeFilters > 0 && <span className="da-n">{activeFilters}</span>}
                 </Button>
               </div>
             </Col>
-            <Col xs={6} md={4} lg={2} className={showFilters ? "" : "d-none d-md-block"}>
+            <Col xs={6} md={2} className={showFilters ? "" : "d-none d-md-block"}>
               <FormSelect value={dept} onChange={(e) => setDept(e.target.value)} aria-label="Department">
                 <option value="ALL">All departments</option>
                 {deptNames.map((n) => <option key={n} value={n}>{n}</option>)}
                 <option value={NONE}>No department yet ({kpi.noDept})</option>
               </FormSelect>
             </Col>
-            <Col xs={6} md={4} lg={2} className={showFilters ? "" : "d-none d-md-block"}>
-              <FormSelect value={status} onChange={(e) => pickStatus(e.target.value)} aria-label="Status">
-                <option value="IN_PROGRESS">In progress</option>
+            <Col xs={6} md={2} className={showFilters ? "" : "d-none d-md-block"}>
+              <FormSelect value={status} onChange={(e) => setStatus(e.target.value)} aria-label="Status">
                 <option value="ALL">Any status</option>
+                <option value="IN_PROGRESS">In progress</option>
                 <option value="COMPLETED">Completed</option>
                 <option value="CANCELLED">Cancelled</option>
                 <option value="TODAY">Created today</option>
               </FormSelect>
             </Col>
-            <Col xs={12} md={4} lg={2} className={showFilters ? "" : "d-none d-md-block"}>
-              <FormSelect value={appointment} onChange={(e) => setAppointment(e.target.value)} aria-label="Appointments" style={appointment ? { borderColor: "#c8102e", fontWeight: 600 } : undefined}>
+            <Col xs={12} md={3} className={showFilters ? "" : "d-none d-md-block"}>
+              <FormSelect value={appointment} onChange={(e) => setAppointment(e.target.value)} aria-label="Appointments" style={appointment ? { borderColor: "#111827", fontWeight: 600 } : undefined}>
                 <option value="">Appointments: all jobs</option>
                 <option value="ANY">With appointment</option>
                 <option value="TODAY">Appointment today</option>
@@ -725,67 +496,28 @@ export default function AllDepartmentsDashboard() {
                 <option value="NONE">Walk-in (no appointment)</option>
               </FormSelect>
             </Col>
-            <Col xs={12} lg={2} className="da-count text-lg-end">
+            <Col xs={12} md={2} className="da-count text-md-end">
               <span className="text-muted small me-2">{total} job{total === 1 ? "" : "s"}</span>
-              {(dept !== "ALL" || status !== "IN_PROGRESS" || appointment || overdue || q || from || to) && <Button size="sm" variant="link" onClick={reset}>Clear</Button>}
+              {(dept !== "ALL" || status !== "ALL" || appointment || overdue || q) && <Button size="sm" variant="link" onClick={reset}>Clear</Button>}
             </Col>
           </Row>
-
-          {/* date range (job created): from / to + quick presets; filtered on the server */}
-          <Row className={`g-2 align-items-end mb-2 ${showFilters ? "" : "d-none d-md-flex"}`}>
-            <Col xs={6} md={3} lg={2}>
-              <label className="form-label small fw-semibold text-muted mb-1">From date</label>
-              <FormControl type="date" value={from} max={to || undefined} onChange={(e) => setFrom(e.target.value)} aria-label="From date" title="From date (job created)" />
-            </Col>
-            <Col xs={6} md={3} lg={2}>
-              <label className="form-label small fw-semibold text-muted mb-1">To date</label>
-              <FormControl type="date" value={to} min={from || undefined} onChange={(e) => setTo(e.target.value)} aria-label="To date" title="To date (job created)" />
-            </Col>
-            <Col xs={12} md="auto" className="d-flex flex-wrap gap-1">
-              {[["Today", 0], ["7 days", 6], ["30 days", 29]].map(([l, d]) => {
-                const iso = (x) => `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, "0")}-${String(x.getDate()).padStart(2, "0")}`;
-                const t = new Date(); const f = new Date(); f.setDate(t.getDate() - d);
-                const on = from === iso(f) && to === iso(t);
-                return <Button key={l} size="sm" variant={on ? "dark" : "outline-secondary"} style={{ minHeight: 40, borderRadius: 8 }} onClick={() => { setFrom(iso(f)); setTo(iso(t)); }}>{l}</Button>;
-              })}
-              {(from || to) && <Button size="sm" variant="link" onClick={() => { setFrom(""); setTo(""); }}>Clear dates</Button>}
-            </Col>
-          </Row>
-
-          {/* applied filters (tap x to remove) */}
-          {(dept !== "ALL" || appointment || overdue || debouncedQ || from || to) && (
-            <div className="d-flex flex-wrap align-items-center gap-2 mb-2">
-              <span className="small text-muted">Filters:</span>
-              {[
-                dept !== "ALL" && { k: "d", t: dept === NONE ? "No department" : dept, x: () => setDept("ALL") },
-                appointment && { k: "a", t: `Appointment: ${appointment.toLowerCase()}`, x: () => setAppointment("") },
-                overdue && { k: "o", t: "Overdue", x: () => setOverdue(false) },
-                (from || to) && { k: "r", t: `${from || "…"} → ${to || "…"}`, x: () => { setFrom(""); setTo(""); } },
-                debouncedQ && { k: "q", t: `“${debouncedQ}”`, x: () => setQ("") },
-              ].filter(Boolean).map((f) => (
-                <span key={f.k} className="d-inline-flex align-items-center gap-1 rounded-pill px-2 small fw-semibold" style={{ background: "#f3f4f6", border: "1px solid #e5e7eb", minHeight: 28 }}>
-                  {f.t}
-                  <button type="button" aria-label={`Remove ${f.t}`} onClick={f.x} className="border-0 bg-transparent p-0 d-inline-flex" style={{ color: "#6b7280" }}><Icon icon="mdi:close" width="14" height="14" /></button>
-                </span>
-              ))}
-            </div>
-          )}
 
           {/* Desktop table */}
           <div className="d-none d-xl-block">
             <Table align="middle" className="mb-0 da-table">
               <thead>
-                <tr><th style={{ width: 104 }}>Job</th><th style={{ width: "20%" }}>Customer / Vehicle</th><th style={{ width: "21%" }}>Department &amp; Stage</th><th style={{ width: "14%" }}>Appointment</th><th style={{ width: "14%" }}>Assigned to</th><th className="text-end">Action</th></tr>
+                <tr><th style={{ width: 124 }}>Job</th><th style={{ width: "20%" }}>Customer / Vehicle</th><th style={{ width: "21%" }}>Department &amp; Stage</th><th style={{ width: "14%" }}>Appointment</th><th style={{ width: "14%" }}>Assigned to</th><th className="text-end">Action</th></tr>
               </thead>
               <tbody>
                 {loadingFirst && [0, 1, 2, 3, 4, 5].map((n) => (
                   <tr key={`sk${n}`}>{[70, 150, 160, 100, 110, 110].map((w, i) => <td key={i}><div className="da-skel" style={{ height: 16, width: w, maxWidth: "100%" }} /></td>)}</tr>
                 ))}
-                {!loadingFirst && rows.length === 0 && <tr><td colSpan={6}><EmptyState onClear={reset} filtered={activeFilters > 0 || !!q} /></td></tr>}
+                {!loadingFirst && rows.length === 0 && <tr><td colSpan={6} className="text-center text-muted py-4">No jobs match the filters</td></tr>}
                 {!loadingFirst && pageRows.map((j) => (
                   <tr key={j.id} className={apptRowClass(j)}>
                     <td>
                       <span className="da-jobno">{j.jobNo}</span>
+                      <TransferTag job={j} />
                       <div><small className="text-muted">{j.createdAt ? new Date(j.createdAt).toLocaleDateString("en-GB", { day: "2-digit", month: "short" }) : "-"}</small></div>
                       {j.updatedAt && <div><small className="text-muted" title="Last updated">upd. {ago(j.updatedAt)} ago</small></div>}
                     </td>
@@ -818,7 +550,7 @@ export default function AllDepartmentsDashboard() {
           </div>
 
           {/* Mobile / tablet cards: job no + plate + stage + time in stage, one tap to call / WhatsApp, one main action button */}
-          <div className="d-xl-none da-cards">
+          <div className="d-xl-none d-flex flex-column gap-2">
             {loadingFirst && [0, 1, 2].map((n) => (
               <Card key={`msk${n}`} className="da-m-card"><Card.Body className="d-flex flex-column gap-2">
                 <div className="da-skel" style={{ height: 20, width: "55%" }} />
@@ -827,13 +559,14 @@ export default function AllDepartmentsDashboard() {
                 <div className="da-skel" style={{ height: 44, width: "100%" }} />
               </Card.Body></Card>
             ))}
-            {!loadingFirst && rows.length === 0 && <EmptyState onClear={reset} filtered={activeFilters > 0 || !!q} />}
+            {!loadingFirst && rows.length === 0 && <div className="text-center text-muted py-4">No jobs match the filters</div>}
             {!loadingFirst && pageRows.map((j) => (
               <Card key={j.id} className={`da-m-card ${apptRowClass(j)}`}>
                 <Card.Body className="py-2">
                   <div className="d-flex justify-content-between align-items-center gap-2 flex-wrap">
                     <div className="d-flex align-items-center gap-2 flex-wrap">
                       <span className="da-jobno">{j.jobNo}</span>
+                      <TransferTag job={j} />
                       {j.regNo && <span className="da-plate">{j.regNo}</span>}
                     </div>
                     <Badge bg={(STATUS[j.status] || STATUS.IN_PROGRESS).bg}>{(STATUS[j.status] || {}).label || j.status}</Badge>
@@ -854,10 +587,32 @@ export default function AllDepartmentsDashboard() {
             ))}
           </div>
 
-          {pager}
+          {total > 0 && (
+            <div className="da-footer d-flex flex-wrap justify-content-between align-items-center gap-2 mt-3">
+              <div className="d-flex flex-wrap align-items-center gap-2 small text-muted">
+                <span>Rows</span>
+                <FormSelect size="sm" style={{ width: 80 }} value={pageSize} onChange={(e) => setPageSize(Number(e.target.value))} aria-label="Rows per page">
+                  {[10, 25, 50, 100].map((n) => <option key={n} value={n}>{n}</option>)}
+                </FormSelect>
+                <span>Showing {firstShown}-{lastShown} of {total}</span>
+              </div>
+              {pageCount > 1 && (
+                <Pagination size="sm" className="mb-0">
+                  <Pagination.Prev disabled={current === 1} onClick={() => setPage(current - 1)} />
+                  {pageNumbers.map((n, i) => (
+                    <span key={n} className="d-inline-flex">
+                      {i > 0 && n - pageNumbers[i - 1] > 1 && <Pagination.Ellipsis disabled />}
+                      <Pagination.Item active={n === current} onClick={() => setPage(n)}>{n}</Pagination.Item>
+                    </span>
+                  ))}
+                  <Pagination.Next disabled={current === pageCount} onClick={() => setPage(current + 1)} />
+                </Pagination>
+              )}
+            </div>
+          )}
         </Card.Body>
-      </Card>}
+      </Card>
 
-    </div>
+    </>
   );
 }

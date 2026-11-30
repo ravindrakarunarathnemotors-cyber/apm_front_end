@@ -1,59 +1,48 @@
 "use client";
 
 import { useState } from "react";
-import { Button, Collapse } from "react-bootstrap";
+import { Button } from "react-bootstrap";
 import { Icon } from "@iconify/react";
-import CustomerWizard from "./components/CustomerWizard";
-import JobsTable from "./components/JobsTable";
-import JobDetailsModal from "./components/JobDetailsModal";
+import CustomerWizardModal from "./components/CustomerWizardModal";
+import CustomersTable from "./components/CustomersTable";
 
+// The CRM page uses the same look as the Job Dashboard: white surfaces, slate text, 1px grey borders, light-grey table header, dark buttons.
 const CrmPage = () => {
   const [showForm, setShowForm] = useState(false);
-  const [viewJobId, setViewJobId] = useState(null); // job opened in the View modal
+  const [reload, setReload] = useState(0); // bumped after a customer is saved, so the list reloads
 
   return (
-    <>
-      {/* Full-width grey header row: title on the left, button on the right */}
-      <div
-        className="d-flex justify-content-between align-items-center gap-2 mb-3 px-3 py-2 rounded border"
-        style={{ backgroundColor: "#e5e7eb" }}
-      >
-        <h4 className="mb-0 text-dark">CRM</h4>
+    <div className="crm-page">
+      <style>{`
+        .crm-title { font-size: 1.4rem; font-weight: 700; color: #111827; letter-spacing: -.01em; line-height: 1.2; }
+        .crm-sub { color: #6b7280; font-size: .85rem; }
+        .crm-head-ic { width: 44px; height: 44px; border-radius: 12px; background: #fff; border: 1px solid #e5e7eb; color: #111827; box-shadow: 0 1px 2px rgba(16,24,40,.05); display: inline-flex; align-items: center; justify-content: center; flex: none; }
+        .crm-add { min-height: 46px; padding: 0 20px; border-radius: 12px; background: #111827; color: #fff; border: 1px solid #111827; font-weight: 600; box-shadow: 0 1px 2px rgba(16,24,40,.1); display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; transition: background .15s; }
+        .crm-add:hover, .crm-add:focus { background: #1f2937; color: #fff; border-color: #1f2937; }
+      `}</style>
 
-        <Button
-          variant={showForm ? "outline-dark" : "light"}
-          className={`d-inline-flex align-items-center gap-1 text-nowrap fw-semibold ${showForm ? "" : "border-0 text-white"}`}
-          style={showForm ? { minHeight: 52, padding: "0 22px", fontSize: "1.05rem" } : { minHeight: 52, padding: "0 22px", fontSize: "1.05rem", background: "linear-gradient(135deg,#0a0a0a 0%,#7a0a14 55%,#c8102e 100%)", boxShadow: "0 6px 16px -6px rgba(200,16,46,.6)" }}
-          onClick={() => setShowForm((v) => !v)}
-          aria-expanded={showForm}
-        >
-          {showForm ? (
-            <>
-              <Icon icon="mdi:close" width="24" height="24" /> Close
-            </>
-          ) : (
-            <>
-              <Icon icon="mdi:account-plus-outline" width="24" height="24" />
-              <span className="d-none d-sm-inline">Add Customer / Create Job</span>
-              <span className="d-sm-none">Add Customer</span>
-            </>
-          )}
+      {/* Header: icon chip + title on the left, the Add button on the right */}
+      <div className="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-3">
+        <div className="d-flex align-items-center gap-3">
+          <span className="crm-head-ic"><Icon icon="mdi:account-group-outline" width="24" height="24" /></span>
+          <div>
+            <div className="crm-title">CRM</div>
+            <div className="crm-sub">Registered customers, new jobs and appointments</div>
+          </div>
+        </div>
+        <Button className="crm-add" onClick={() => setShowForm(true)} aria-haspopup="dialog">
+          <Icon icon="mdi:account-plus-outline" width="20" height="20" />
+          <span className="d-none d-sm-inline">Add Customer / Create Job</span>
+          <span className="d-sm-none">Add Customer</span>
         </Button>
       </div>
 
-      {/* The form is mounted only while it is open, so it starts fresh every time */}
-      <Collapse in={showForm} mountOnEnter unmountOnExit>
-        <div>
-          <CustomerWizard onDone={() => setShowForm(false)} />
-        </div>
-      </Collapse>
+      {/* Customer Registration opens in a pop-up; the form is mounted only while it is open, so it starts fresh every time */}
+      <CustomerWizardModal show={showForm} onHide={() => setShowForm(false)} onDone={() => setReload((n) => n + 1)} />
 
-      {/* Jobs created so far, with their current stage */}
-      <JobsTable onView={(job) => setViewJobId(job.id)} />
-
-      {/* View: full details + timeline of a job */}
-      <JobDetailsModal jobId={viewJobId} onHide={() => setViewJobId(null)} />
-    </>
+      {/* The registered customers */}
+      <CustomersTable key={reload} />
+    </div>
   );
 };
 

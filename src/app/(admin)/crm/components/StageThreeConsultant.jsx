@@ -24,6 +24,8 @@ export default function StageThreeConsultant() {
 
   const selected = useWatch({ control, name: "consultantId" });
   const customerName = useWatch({ control, name: "customerName" });
+  const vehicles = useWatch({ control, name: "vehicles" });
+  const appointmentOnly = Array.isArray(vehicles) && vehicles.length > 0 && vehicles.every((v) => v?.isAppointment);
   const [search, setSearch] = useState("");
 
   // Consultants (admin users with role_id = 2) come from the database
@@ -41,7 +43,7 @@ export default function StageThreeConsultant() {
       {customerName && (
         <p className="text-success small mb-3">
           <Icon icon="mdi:check-circle-outline" width="16" height="16" /> Customer{" "}
-          <strong>{customerName}</strong> has been saved. Select the consultant to start the job.
+          <strong>{customerName}</strong> has been saved. Select the consultant to {appointmentOnly ? "create the appointment" : "start the job"}.
         </p>
       )}
 
@@ -88,8 +90,8 @@ export default function StageThreeConsultant() {
                 className="d-flex align-items-center gap-3 h-100 rounded p-3"
                 style={{
                   cursor: "pointer",
-                  border: `2px solid ${isSelected ? "#111111" : "#e2e8f0"}`,
-                  backgroundColor: isSelected ? "color-mix(in srgb, #111111 8%, white)" : "#fff",
+                  border: `2px solid ${isSelected ? "#111827" : "#e2e8f0"}`,
+                  backgroundColor: isSelected ? "color-mix(in srgb, #111827 8%, white)" : "#fff",
                   transition: "all 0.2s ease",
                 }}
               >

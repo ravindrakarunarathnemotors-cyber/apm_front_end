@@ -30,6 +30,20 @@ const fmtDate = (iso) => {
   );
 };
 
+// "Transferred from Mechanical · JOB-00031": shown on a job that was created by "Transfer to other departments" in another department
+function TransferTag({ job }) {
+  if (!job?.transferredFromJobNo) return null;
+  return (
+    <div className="mt-1" style={{ maxWidth: "100%" }}>
+      <span className="d-inline-flex align-items-start gap-1 fw-semibold" style={{ maxWidth: "100%", color: "#334155", background: "#e2e8f0", border: "1px solid #cbd5e1", borderRadius: 8, padding: "2px 7px", fontSize: ".72rem", lineHeight: 1.25, whiteSpace: "normal" }}
+        title={`Transferred from ${job.transferredFromDept || "another department"} (${job.transferredFromJobNo})`}>
+        <Icon icon="mdi:swap-horizontal" width="13" height="13" className="flex-shrink-0" style={{ marginTop: 1 }} />
+        <span style={{ minWidth: 0, overflowWrap: "anywhere" }}>From {job.transferredFromDept || "another dept"}<br /><span className="fw-normal">{job.transferredFromJobNo}</span></span>
+      </span>
+    </div>
+  );
+}
+
 function ConsultantCell({ name, mobile }) {
   if (!name) return <span className="text-muted">-</span>;
   const initials = name
@@ -357,6 +371,7 @@ export default function JobsTable({ onView }) {
                     <tr key={j.id} className={apptState(j) === "upcoming" ? "jt-up" : apptState(j) === "today" ? "jt-today" : ""}>
                       <td className="text-nowrap">
                         <span className="jt-jobno">{j.jobNo}</span>
+                        <TransferTag job={j} />
                         <div className="small mt-1" style={{ color: "#475569" }}><Icon icon="mdi:calendar-clock-outline" width="14" height="14" style={{ color: "#c8102e" }} /> {fmtDate(j.createdAt)}</div>
                       </td>
                       <td>
@@ -386,6 +401,7 @@ export default function JobsTable({ onView }) {
                 <div key={j.id} className={`jt-m-card p-2 bg-white ${apptState(j) === "upcoming" ? "jt-up" : apptState(j) === "today" ? "jt-today" : ""}`}>
                   <div className="d-flex justify-content-between align-items-start">
                     <span className="jt-jobno">{j.jobNo}</span>
+                    <TransferTag job={j} />
                     <small className="text-muted">{fmtDate(j.createdAt)}</small>
                   </div>
                   <div className="mt-1 fw-semibold">{j.customerName}</div>

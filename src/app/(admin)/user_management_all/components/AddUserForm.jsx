@@ -15,6 +15,7 @@ import { useState, useEffect, useMemo } from "react";
 import Swal from "sweetalert2";
 import { Icon } from "@iconify/react";
 import useAuthRetry from "./authRetry";
+import { useGetBayStationBaysQuery } from "@/app/(admin)/crm/components/bayStationApi";
 import { debounce } from "lodash";
 
 const schema = yup.object({
@@ -53,6 +54,7 @@ const schema = yup.object({
     .required("Confirm the password"),
   role: yup.string().required("Role is required"),
   branch: yup.string().required("Branch is required"),
+  bayId: yup.string().nullable(),            // optional: a Bay Station user is tied to one bay
 });
 
 // (defined outside the form component: a component defined inside it would be re-created on every key press and the input would lose its focus)
@@ -84,6 +86,10 @@ export default function AddUserForm({ title = "Add New User", onSuccess }) {
     { data: branches, isLoading: isBranchesLoading, isError: isBranchesError },
   ] = useGetBranchesMutation();
   const [checkUsername] = useCheckUsernameMutation();
+  const { data: bays = [] } = useGetBayStationBaysQuery();
+  const [bayDept, setBayDept] = useState("");                       // the department picked first, the bay list shows only its bays
+  const activeBays = bays.filter((b) => b.isActive);
+  const bayDepts = [...new Map(activeBays.map((b) => [String(b.departmentId), b.departmentName])).entries()];
   const { run } = useAuthRetry();
   const [usernameError, setUsernameError] = useState("");
   const [usernameChecking, setUsernameChecking] = useState(false);   // the submit waits for the check
@@ -156,6 +162,7 @@ export default function AddUserForm({ title = "Add New User", onSuccess }) {
       confirmButtonText: "OK",
     });
     reset();
+    setBayDept("");
     setUsernameError("");
     // reset() ekata passe admin nemei nam branch eka ayeth set karanna
     if (!isAdmin && sessionBranchId) {
@@ -283,10 +290,22 @@ export default function AddUserForm({ title = "Add New User", onSuccess }) {
               {branches?.map((branch) => <option key={branch.branch_id} value={branch.branch_id}>{branch.branch_name}</option>)}
             </select>
           </Field>
+          <Field label="Department (optional)" icon="mdi:office-building-outline" hint="Only for the laptop at a bay: pick its department first, then the bay.">
+            <select className="au-ctl" value={bayDept} onChange={(e) => { setBayDept(e.target.value); setValue("bayId", ""); }}>
+              <option value="">No department (normal user)</option>
+              {bayDepts.map(([id, name]) => <option key={id} value={id}>{name}</option>)}
+            </select>
+          </Field>
+          <Field label="Bay station" icon="mdi:garage-variant" hint={bayDept ? "After login this user opens the Bay Station of this bay only." : "Select a department first."}>
+            <select className="au-ctl" disabled={!bayDept} {...register("bayId")}>
+              <option value="">Select bay</option>
+              {activeBays.filter((b) => String(b.departmentId) === String(bayDept)).map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
+            </select>
+          </Field>
         </Section>
 
         <div className="au-foot">
-          <Button type="button" variant="secondary" disabled={isAddingUser} onClick={() => { reset(); setUsernameError(""); setUsernameChecking(false); if (!isAdmin && sessionBranchId) setValue("branch", String(sessionBranchId)); }}>Clear</Button>
+          <Button type="button" variant="secondary" disabled={isAddingUser} onClick={() => { reset(); setBayDept(""); setUsernameError(""); setUsernameChecking(false); if (!isAdmin && sessionBranchId) setValue("branch", String(sessionBranchId)); }}>Clear</Button>
           <Button type="submit" disabled={isAddingUser || usernameChecking || !!usernameError}>
             <Icon icon="material-symbols:group-add-rounded" width="22" height="22" /> {isAddingUser ? "Adding..." : "Add User"}
           </Button>

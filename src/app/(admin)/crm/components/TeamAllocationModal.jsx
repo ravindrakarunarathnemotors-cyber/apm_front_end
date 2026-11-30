@@ -10,6 +10,12 @@ import ManageTeamsBaysModal from "./ManageTeamsBaysModal"; // opens on top of th
 
 // Stage 6 · Team Allocation  (every department)
 // Props: jobId (null = closed), onHide, onSaved?({ jobId, stageCompleted })
+// minutes -> "1 Day 3 Hrs 20 Min" (an estimated day = 8 working hours, the same as the estimate form)
+const loadTime = (min) => {
+  const m = Math.max(0, Math.round(min)); const d = Math.floor(m / 480), h = Math.floor((m % 480) / 60), r = m % 60;
+  return [d ? `${d} Day${d === 1 ? "" : "s"}` : "", h ? `${h} Hrs` : "", r ? `${r} Min` : ""].filter(Boolean).join(" ") || "0 Min";
+};
+
 export default function TeamAllocationModal({ jobId, onHide, onSaved }) {
   const { data, isLoading, isError, error: loadError, refetch } = useGetJobTeamAllocationQuery(jobId, {
     skip: !jobId,
@@ -189,7 +195,7 @@ export default function TeamAllocationModal({ jobId, onHide, onSaved }) {
       .ta-modal .ta-jobno { display: inline-block; background: #111; color: #fff; border-radius: 8px; padding: 3px 10px; font-weight: 700; font-size: .85rem; box-shadow: inset 3px 0 0 #c8102e; }
       .ta-modal .ta-plate { display: inline-flex; background: #facc15; color: #111; border: 1.5px solid #111; border-radius: 6px; padding: 1px 9px; font-weight: 800; font-size: .82rem; letter-spacing: .05em; }
     `}</style>
-    <Modal show onHide={saving ? undefined : close} centered scrollable fullscreen="xl-down" backdrop="static" enforceFocus={!managing} dialogClassName="ta-modal">
+    <Modal show onHide={saving ? undefined : close} centered scrollable fullscreen="md-down" backdrop="static" enforceFocus={!managing} dialogClassName="ta-modal">
       <Modal.Header closeButton={!saving} closeVariant="white" className="ta-head">
         <Modal.Title className="fs-5 d-flex align-items-center gap-2 text-white">
           <Icon icon="mdi:account-group-outline" width="28" height="28" />
@@ -268,6 +274,11 @@ export default function TeamAllocationModal({ jobId, onHide, onSaved }) {
                           <Form.Check type="radio" id={`bay-${b.id}`} name="bay" checked={selected} disabled={disabled} onChange={() => onBayChange(String(b.id))} className="mb-0" />
                           <span className="fw-semibold flex-grow-1">{b.name}</span>
                           <Badge bg={b.isActive ? "success" : "secondary"}>{b.isActive ? "Active" : "Inactive"}</Badge>
+                          {/* the load of this bay: jobs waiting / working in it + their total estimated time */}
+                          <div className="w-100 small ps-4 d-flex align-items-center gap-1 flex-wrap" style={{ color: b.jobCount ? "#334155" : "#94a3b8" }}>
+                            <Icon icon="mdi:car-wrench" width="14" height="14" />
+                            {b.jobCount ? <><b>{b.jobCount}</b> job{b.jobCount === 1 ? "" : "s"}<span className="text-muted">·</span><Icon icon="mdi:timer-outline" width="14" height="14" /><b>{b.estMinutes ? loadTime(b.estMinutes) : "-"}</b>{b.noEstimate > 0 && <span className="text-muted">({b.noEstimate} no estimate)</span>}</> : "No jobs"}
+                          </div>
                         </label>
                         </div>
                       );

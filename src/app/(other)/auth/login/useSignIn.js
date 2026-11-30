@@ -9,6 +9,7 @@ import { yupResolver } from '@hookform/resolvers/yup';
 import { useNotificationContext } from '@/context/useNotificationContext';
 import useQueryParams from '@/hooks/useQueryParams';
 import { useLoginMutation } from '@/store/features/apiSlice';
+import { useLazyGetMyBayQuery } from '@/app/(admin)/crm/components/bayStationApi';
 
 // Consultants go straight to the Job Dashboard after login, everybody else to the welcome page.
 // Put the role_id of the Consultant role here (role_id column of your roles table). More than one id is fine.
@@ -24,6 +25,7 @@ const useSignIn = () => {
   const queryParams = useQueryParams();
   
   const [loginMutation] = useLoginMutation();
+  const [getMyBay] = useLazyGetMyBayQuery();
 
   const loginFormSchema = yup.object({
     email: yup.string().required('Please enter your email'),
@@ -58,8 +60,15 @@ const useSignIn = () => {
         if (result.hacc) sessionStorage.setItem("hacc", result.hacc);
       }
 
-      // Redirect: a ?redirectTo= link wins; otherwise consultant -> Job Dashboard, others -> welcome page
-      const redirectPath = queryParams["redirectTo"] ?? (isConsultant(result) ? "/job-dashboard" : "/welcome_to_client");
+      // A user tied to one bay (User Management -> Bay station) always goes to the Bay Station.
+      // (asked from the server with the new login cookie, always fresh; if it fails the normal redirect is used)
+      let bayUser = false;
+      try { bayUser = !!(await getMyBay(undefined, false).unwrap())?.bayId; } catch (_) { /* normal user */ }
+
+      // Redirect: bay user -> Bay Station; a ?redirectTo= link wins next; otherwise consultant -> Job Dashboard, others -> welcome page
+      const redirectPath = bayUser
+        ? "/bay-station"
+        : (queryParams["redirectTo"] ?? (isConsultant(result) ? "/job-dashboard" : "/welcome_to_client"));
       push(redirectPath);
 
       showNotification({

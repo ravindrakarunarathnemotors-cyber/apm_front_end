@@ -407,9 +407,9 @@ export default function VehicleJobInspectionModal({ jobId, onHide, onSaved }) {
   const [faults, setFaults] = useState([""]);
   const [identified, setIdentified] = useState([""]);
   const [roots, setRoots] = useState([""]);
-  const [previousRepair, setPreviousRepair] = useState(null);
-  const [newRepair, setNewRepair] = useState(null);
-  const [warranty, setWarranty] = useState(null);
+  const [previousRepair, setPreviousRepair] = useState(false);
+  const [newRepair, setNewRepair] = useState(true);
+  const [warranty, setWarranty] = useState(false);
   const [historyRemarks, setHistoryRemarks] = useState("");
   // earlier jobs of this vehicle: loaded from the server only when "Related to a previous repair?" is Yes, 3 at a time
   const [loadHistory] = useLazyGetInspectionHistoryQuery();
@@ -467,9 +467,9 @@ export default function VehicleJobInspectionModal({ jobId, onHide, onSaved }) {
     setFaults(data.faults?.length ? data.faults : [""]);
     setIdentified(data.identifiedFaults?.length ? data.identifiedFaults : [""]);
     setRoots(data.rootCauses?.length ? data.rootCauses : [""]);
-    setPreviousRepair(i?.previousRepair ?? null);
-    setNewRepair(i?.newRepair ?? null);
-    setWarranty(i?.warranty ?? null);
+    setPreviousRepair(i?.previousRepair ?? false);   // default: No
+    setNewRepair(i?.newRepair ?? true);              // default: Yes
+    setWarranty(i?.warranty ?? false);                // default: No
     setHistoryRemarks(i?.historyRemarks || "");
     setRepairTypes(i?.repairTypes || []);
     // saved types that are not from the complaint stage come back as extra parents

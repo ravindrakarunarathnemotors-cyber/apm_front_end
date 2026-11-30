@@ -412,10 +412,11 @@ function CheckForm({ data, onHide, onSaved }) {
 }
 
 /* ----------------------------- the window ----------------------------- */
-export default function VehicleJobCheckModal({ jobId, onHide, onSaved }) {
+// container (optional): an element to open the window INSIDE (Bays board: only in that bay's column)
+export default function VehicleJobCheckModal({ jobId, onHide, onSaved, container }) {
   const { data, isLoading, isError, error, refetch } = useGetJobCheckQuery(jobId, { skip: !jobId, refetchOnMountOrArgChange: true });
   return (
-    <Modal show={Boolean(jobId)} onHide={onHide} size="xl" fullscreen="xl-down" scrollable centered backdrop="static" dialogClassName="cm-modal">
+    <Modal show={Boolean(jobId)} onHide={onHide} size="xl" fullscreen="xl-down" scrollable centered backdrop="static" dialogClassName="cm-modal" container={container || undefined}>
       <style>{`
         @media (min-width: 992px) { .modal-dialog.cm-modal { --bs-modal-width: 860px; } }
         .cm-modal .modal-content { border: 0; border-radius: 18px; overflow: hidden; box-shadow: 0 24px 60px -18px rgba(0,0,0,.6); }
