@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { Badge, Button, Card, Col, FormControl, FormSelect, InputGroup, Pagination, ProgressBar, Row, Spinner, Table } from "react-bootstrap";
 import { Icon } from "@iconify/react";
 import { useGetJobsPageQuery, useGetJobsSummaryQuery } from "./jobsPageApi";
+import { useGetJobBayStatusQuery } from "./bayStationApi";
 import JobActionsCell from "./JobActionsCell"; // stage buttons of the job's own department
 import JobsTabs from "./JobsTabs";
 import RepairTypeModal from "./RepairTypeModal";
@@ -205,7 +206,23 @@ function DeptBadge({ name }) {
 // Stage column: a coloured status chip with the stage name, and (for departments that use the Job Activation stage)
 // whether the job is activated. No progress bar.
 const tintOf = (c, a) => `color-mix(in srgb, ${c} ${a}%, white)`;
-function StageCell({ job, overdueHours }) {
+// Sent to a bay and the bay has not finished yet: WAITING (sent, not started) / WORKING / HOLD
+function BayBadge({ info }) {
+  const m = info && { WAITING: ["mdi:timer-sand", "Sent to bay · not started", "#92400e", "#fef3c7"], WORKING: ["mdi:wrench-clock", "Working in bay", "#1e293b", "#e2e8f0"], HOLD: ["mdi:pause-circle-outline", "On hold in bay", "#92400e", "#fef3c7"] }[info.state];
+  if (!m) return null;
+  const t = info.since ? new Date(info.since) : null;
+  const when = t && !isNaN(t) ? t.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" }) : "";
+  return (
+    <div className="mt-1" title={`${info.bayName || "Bay"}${info.holdReason ? ` · ${info.holdReason}` : ""}`}>
+      <span className="d-inline-flex align-items-start gap-1 small fw-semibold rounded-3 px-2 py-1 lh-sm" style={{ color: m[2], background: m[3] }}>
+        <Icon icon={m[0]} width="14" height="14" className="flex-shrink-0 mt-1" />
+        <span>{m[1]}{info.bayName ? ` · ${info.bayName}` : ""}{when ? ` · ${when}` : ""}</span>
+      </span>
+    </div>
+  );
+}
+
+function StageCell({ job, overdueHours, bay }) {
   const done = job.status === "COMPLETED", cancelled = job.status === "CANCELLED";
   const live = !done && !cancelled;
   const color = done ? "#16a34a" : cancelled ? "#64748b" : getDepartmentUi(job.departmentName).color;
@@ -234,6 +251,7 @@ function StageCell({ job, overdueHours }) {
           <Icon icon="mdi:rocket-launch-outline" width="14" height="14" /> Not activated
         </span>
       ) : null)}
+      {live && <BayBadge info={bay} />}
     </div>
   );
 }
@@ -273,6 +291,8 @@ export default function AllDepartmentsDashboard() {
   const ownJobsOnly = pageData?.scope === "own";             // a consultant sees only his / her own jobs
   const updatedText = fulfilledTimeStamp ? (Date.now() - fulfilledTimeStamp < 60000 ? "just now" : `${fmtMins(Math.floor((Date.now() - fulfilledTimeStamp) / 60000))} ago`) : "";
   const rows = pageData?.rows ?? [];
+  const bayIds = rows.filter((j) => j.status === "IN_PROGRESS").map((j) => j.id).join(",");
+  const { data: bayStatus } = useGetJobBayStatusQuery(bayIds, { skip: !bayIds, pollingInterval: 30000 });
   const total = pageData?.total ?? 0;
   const pageRows = rows;
 
@@ -533,7 +553,7 @@ export default function AllDepartmentsDashboard() {
                     </td>
                     <td>
                       <div className="mb-2"><DeptBadge name={j.departmentName} /></div>
-                      <StageCell job={j} overdueHours={overdueHours} />
+                      <StageCell job={j} overdueHours={overdueHours} bay={bayStatus?.[j.id]} />
                     </td>
                     <td><AppointmentCell job={j} /></td>
                     <td className="small lh-sm">
@@ -580,7 +600,7 @@ export default function AllDepartmentsDashboard() {
                   </div>
                   {j.appointmentDate && <div className="mt-2"><AppointmentCell job={j} /></div>}
                   <div className="my-2 d-flex flex-wrap align-items-center gap-2"><DeptBadge name={j.departmentName} /></div>
-                  <StageCell job={j} overdueHours={overdueHours} />
+                  <StageCell job={j} overdueHours={overdueHours} bay={bayStatus?.[j.id]} />
                   <div className="mt-2"><JobActionsCell job={j} block /></div>
                 </Card.Body>
               </Card>

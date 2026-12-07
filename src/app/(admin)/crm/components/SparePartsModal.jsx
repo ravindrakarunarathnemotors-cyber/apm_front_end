@@ -62,6 +62,15 @@ function ItemSearch({ onAdd, disabled }) {
           {!isFetching && data.length === 0 && <div className="small text-muted p-3">No spare part found for "{dq}". Add it to the Item master (Inventory &amp; Spare Parts), or add it manually below.</div>}
           {data.map((p) => (
             <button key={p.id} type="button" disabled={disabled} onClick={() => pick(p)} className={`d-flex align-items-center gap-2 w-100 text-start border-0 border-bottom px-3 py-2 ${added === p.id ? "bg-success-subtle" : "bg-white"}`}>
+              <span
+                role="img" aria-label="Item photo" title={p.imageUrl ? "Click the photo to enlarge" : "No photo"}
+                onClick={(e) => { e.stopPropagation(); if (p.imageUrl) Swal.fire({ title: p.name, imageUrl: p.imageUrl, imageAlt: p.name, imageWidth: 420, showConfirmButton: false, showCloseButton: true }); }}
+                style={{ width: 48, height: 48, flex: "0 0 48px", borderRadius: 8, border: "1px solid #e2e8f0", background: "#f1f5f9", overflow: "hidden", display: "inline-flex", alignItems: "center", justifyContent: "center", cursor: p.imageUrl ? "zoom-in" : "default" }}
+              >
+                {p.imageUrl
+                  ? <img src={p.imageUrl} alt="" loading="lazy" style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+                  : <Icon icon="mdi:image-off-outline" width="22" height="22" style={{ color: "#94a3b8" }} />}
+              </span>
               <div className="flex-grow-1">
                 <div className="fw-semibold">{p.name}</div>
                 <div className="small text-muted">{[p.sku && `SKU ${p.sku}`, p.partNo, p.brand, p.quality].filter(Boolean).join(" · ") || "-"}</div>

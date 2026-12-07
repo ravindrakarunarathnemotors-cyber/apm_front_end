@@ -16,6 +16,17 @@ const money = (n) => Number(n || 0).toLocaleString("en-LK", { minimumFractionDig
 const useDebounced = (v, ms = 250) => { const [d, setD] = useState(v); useEffect(() => { const h = setTimeout(() => setD(v), ms); return () => clearTimeout(h); }, [v, ms]); return d; };
 const KIND = { part: ["Inventory", "mdi:package-variant-closed"], service: ["Repair", "mdi:wrench-outline"], manual: ["Custom", "mdi:pencil-outline"] };
 
+// FIFO selling layers of a stock item, oldest first: [{ qty, price }]. Returns how the sold qty splits over them, e.g. [{ qty: 1, price: 330 }, { qty: 1, price: 440 }]
+const fifoSplit = (layers, qty) => {
+  const q = Number(qty);
+  if (!Array.isArray(layers) || !layers.length || !(q > 0)) return [];
+  const out = []; let left = q;
+  for (const l of layers) { if (left <= 0) break; const take = Math.min(left, Number(l.qty) || 0); if (take > 0) { out.push({ qty: take, price: Number(l.price) || 0 }); left -= take; } }
+  if (left > 0) out.push({ qty: left, price: Number(layers[layers.length - 1].price) || 0 });   // more than the stock: the rest at the last price (the stock check stops the sale)
+  return out.reduce((a, x) => { const p = a[a.length - 1]; if (p && p.price === x.price) p.qty += x.qty; else a.push({ ...x }); return a; }, []);   // same price in a row = one piece of the split
+};
+const lineAmt = (l) => (l.kind === "part" && l.autoPrice && l.layers?.length ? fifoSplit(l.layers, l.qty).reduce((s, x) => s + x.qty * x.price, 0) : (Number(l.qty) || 0) * (Number(l.unitPrice) || 0));
+
 const CSS = `
 .modal-backdrop.ns-blur { background: rgba(15,23,42,.45); backdrop-filter: blur(6px); } .modal-backdrop.ns-blur.show { opacity: 1; }
 .ns-modal.modal-dialog { max-width: none; width: 100vw; margin: 0; height: 100vh; }
@@ -72,6 +83,8 @@ const CSS = `
 .ns-go { width: 100%; margin-top: 14px; height: 50px; border: 0; border-radius: 12px; background: #fff; color: #0f172a; font-weight: 700; font-size: 1rem; cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 8px; } .ns-go:hover { background: #e2e8f0; } .ns-go:disabled { opacity: .55; cursor: not-allowed; }
 .ns-hint { text-align: center; color: #94a3b8; font-size: .72rem; margin-top: 8px; }
 .ns-tip { color: #64748b; font-size: .82rem; line-height: 1.5; } .ns-tip li { margin-bottom: 4px; }
+.ns-split { display: flex; flex-direction: column; align-items: flex-end; gap: 1px; font-size: .82rem; font-variant-numeric: tabular-nums; line-height: 1.25; } .ns-split small { color: #334155; font-weight: 600; }
+.ns-split button { border: 0; background: transparent; padding: 0; color: #64748b; font-size: .72rem; text-decoration: underline; cursor: pointer; }
 .ns-mbar { display: none; }
 @media (max-width: 1100px) { .ns-layout { grid-template-columns: 1fr; overflow-y: auto; } .ns-main, .ns-aside { overflow: visible; } .ns-aside { display: none; }
   .ns-mbar { display: flex; flex: none; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 14px calc(10px + env(safe-area-inset-bottom)); background: #0f172a; color: #fff; } .ns-mbar small { display: block; color: #cbd5e1; font-size: .7rem; text-transform: uppercase; letter-spacing: .06em; } .ns-mbar b { font-size: 1.25rem; font-variant-numeric: tabular-nums; }
@@ -100,13 +113,29 @@ export default function NewSaleModal({ onHide, onCreated }) {
   const [fetchParts] = useLazySearchSalePartsQuery();
   const { data: services = [], isFetching: loadS } = useSearchSaleServicesQuery(dqS, { skip: dqS.length < 2 });
 
-  const total = useMemo(() => lines.reduce((s, l) => s + (Number(l.qty) || 0) * (Number(l.unitPrice) || 0), 0), [lines]);
+  const total = useMemo(() => lines.reduce((s, l) => s + lineAmt(l), 0), [lines]);
   const qtySum = useMemo(() => lines.reduce((s, l) => s + (Number(l.qty) || 0), 0), [lines]);
   const fail = (text) => Swal.fire({ title: "Please check", text, icon: "error", confirmButtonColor: "#111" });
-  const setLine = (key, patch) => setLines((a) => a.map((l) => (l.key === key ? { ...l, ...patch } : l)));
-  const bump = (a, key, make) => { const ex = a.find((l) => l.key === key); return ex ? a.map((l) => (l === ex ? { ...l, qty: String(Number(l.qty) + 1) } : l)) : [...a, make()]; };
+  // FIFO selling price: the oldest stock is sold first at ITS price, the next layer at its own price (e.g. 1 x 330 + 1 x 440 = 770 for 2 pieces).
+  // The line shows the weighted unit price (770 / 2 = 385) so the amount is exact. A price typed by hand (autoPrice off) is left alone.
+  const fifoUnit = (layers, qty, fallback) => {
+    const q = Number(qty);
+    if (!Array.isArray(layers) || !layers.length || !(q > 0)) return fallback;
+    let left = q, sum = 0, last = layers[layers.length - 1].price;
+    for (const l of layers) { const take = Math.min(left, l.qty); sum += take * l.price; left -= take; if (left <= 0) break; last = l.price; }
+    if (left > 0) sum += left * last;   // more than the stock: the rest at the last layer price (the stock check stops the sale anyway)
+    return Math.round((sum / q) * 10000) / 10000;
+  };
+  const withFifo = (l, qty) => (l.kind === "part" && l.autoPrice && l.layers?.length ? { ...l, qty: String(qty), unitPrice: String(fifoUnit(l.layers, qty, Number(l.unitPrice))) } : { ...l, qty: String(qty) });
+  const setLine = (key, patch) => setLines((a) => a.map((l) => {
+    if (l.key !== key) return l;
+    if (patch.unitPrice !== undefined) return { ...l, ...patch, autoPrice: false };            // typed by hand
+    if (patch.qty !== undefined) return { ...withFifo(l, patch.qty), ...Object.fromEntries(Object.entries(patch).filter(([k]) => k !== "qty")) };
+    return { ...l, ...patch };
+  }));
+  const bump = (a, key, make) => { const ex = a.find((l) => l.key === key); return ex ? a.map((l) => (l === ex ? withFifo(l, Number(l.qty) + 1) : l)) : [...a, make()]; };
 
-  const addPart = (p) => { setLines((a) => bump(a, `p${p.id}`, () => ({ key: `p${p.id}`, kind: "part", partId: p.id, description: [p.name, p.brand].filter(Boolean).join(" - "), qty: "1", unitPrice: String(p.price ?? ""), available: p.available }))); setQP(""); setHiP(0); partRef.current?.focus(); };
+  const addPart = (p) => { setLines((a) => bump(a, `p${p.id}`, () => ({ key: `p${p.id}`, kind: "part", partId: p.id, description: [p.name, p.brand].filter(Boolean).join(" - "), qty: "1", unitPrice: String(fifoUnit(p.layers, 1, p.price ?? "")), available: p.available, layers: p.layers || [], autoPrice: true }))); setQP(""); setHiP(0); partRef.current?.focus(); };
   const addService = (s) => { setLines((a) => bump(a, `s${s.id}`, () => ({ key: `s${s.id}`, kind: "service", partId: null, description: `${s.parent} > ${s.name}`, qty: "1", unitPrice: s.price > 0 ? String(s.price) : "", dept: s.department }))); setQS(""); setHiS(0); servRef.current?.focus(); };
   const openManual = (desc = "") => { setManual((m) => ({ ...m, description: desc || m.description })); setShowManual(true); setQP(""); setQS(""); };   // a typed-in item (not in the lists), optionally with what was searched
   const addManual = () => {
@@ -161,7 +190,10 @@ export default function NewSaleModal({ onHide, onCreated }) {
     try {
       const r = await create({
         customerId: cust.customerId || undefined, customerName: cust.customerName.trim(), phone: cust.phone.trim() || undefined, regNo: cust.regNo.trim() || undefined,
-        lines: lines.map((l) => ({ partId: l.partId || undefined, description: l.description, qty: Number(l.qty), unitPrice: Number(l.unitPrice) })),
+        // a stock item sold over several FIFO layers goes as one line per price (the oldest layer is taken first), so each line has its own exact price
+        lines: lines.flatMap((l) => (l.kind === "part" && l.autoPrice && fifoSplit(l.layers, l.qty).length > 1
+          ? fifoSplit(l.layers, l.qty).map((x) => ({ partId: l.partId || undefined, description: l.description, qty: x.qty, unitPrice: x.price }))
+          : [{ partId: l.partId || undefined, description: l.description, qty: Number(l.qty), unitPrice: Number(l.unitPrice) }])),
       }).unwrap();
       onCreated?.(r.ref);
     } catch (ex) { fail(ex?.data?.message || "Could not create the invoice."); }
@@ -337,8 +369,15 @@ export default function NewSaleModal({ onHide, onCreated }) {
                         <button type="button" aria-label="More" onClick={() => setLine(l.key, { qty: String((Number(l.qty) || 0) + 1) })}>+</button>
                       </span>
                     </div>
-                    <input className="ns-in sm" type="number" min="0" inputMode="decimal" aria-label="Unit price" value={l.unitPrice} onChange={(e) => setLine(l.key, { unitPrice: e.target.value })} />
-                    <b className="ns-r">{money((Number(l.qty) || 0) * (Number(l.unitPrice) || 0))}</b>
+                    {l.kind === "part" && l.autoPrice && fifoSplit(l.layers, l.qty).length > 1 ? (
+                      <div className="ns-split" title="Oldest stock is sold first at its own price">
+                        {fifoSplit(l.layers, l.qty).map((x, k) => <small key={k}>{x.qty} × {money(x.price)}</small>)}
+                        <button type="button" onClick={() => setLine(l.key, { unitPrice: l.unitPrice })}>one price</button>
+                      </div>
+                    ) : (
+                      <input className="ns-in sm" type="number" min="0" inputMode="decimal" aria-label="Unit price" value={l.unitPrice} onChange={(e) => setLine(l.key, { unitPrice: e.target.value })} />
+                    )}
+                    <b className="ns-r">{money(lineAmt(l))}</b>
                     <button type="button" className="ns-del" aria-label="Remove item" onClick={() => setLines((a) => a.filter((x) => x.key !== l.key))}><Icon icon="mdi:trash-can-outline" width="18" height="18" /></button>
                   </div>
                 ))}

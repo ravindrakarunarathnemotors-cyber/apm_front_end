@@ -3,6 +3,7 @@ import Footer from '@/components/layout/Footer';
 import FallbackLoading from '@/components/FallbackLoading';
 import { Suspense } from 'react';
 import AuthProtectionWrapper from '@/components/wrappers/AuthProtectionWrapper';
+import StoresRequestToast from '@/components/StoresRequestToast';
 const TopNavigationBar = dynamic(() => import('@/components/layout/TopNavigationBar'));
 const VerticalNavigationBar = dynamic(() => import('@/components/layout/VerticalNavigationBar'));
 const AdminLayout = ({
@@ -16,6 +17,9 @@ const AdminLayout = ({
       <Suspense fallback={<FallbackLoading />}>
         <VerticalNavigationBar />
       </Suspense>
+
+      {/* Inventory users only (the server decides): dismissible "new spare part request" cards on every page */}
+      <StoresRequestToast />
 
       <div className="page-wrapper">
         <div className="page-content">

@@ -11,6 +11,7 @@ import ComplaintModal from "./ComplaintModal"; // Evidence first, then Select De
 import { getDepartmentUi } from "./departmentConfig";
 import { useGetDepartmentsQuery, useSetJobDepartmentMutation } from "@/store/features/apiSlice";
 import { useGetJobsPageQuery } from "./jobsPageApi";
+import { useGetJobBayStatusQuery } from "./bayStationApi";
 
 // Stage 4 = "Department". A job waiting at this stage gets a "Select Department" option in the table.
 const DEPARTMENT_STAGE_NO = 4;
@@ -126,7 +127,24 @@ function DeptBadge({ name }) {
 // Stage column: a coloured status chip with the stage name, and (for departments that use the Job Activation stage)
 // whether the job is activated. No progress bar.
 const tintOf = (c, a) => `color-mix(in srgb, ${c} ${a}%, white)`;
-function StageCell({ job }) {
+// Sent to a bay and the bay has not finished yet: WAITING (sent, not started) / WORKING / HOLD
+function BayBadge({ info }) {
+  if (!info) return null;
+  const m = { WAITING: ["mdi:timer-sand", "Sent to bay · not started", "#92400e", "#fef3c7"], WORKING: ["mdi:wrench-clock", "Working in bay", "#1e293b", "#e2e8f0"], HOLD: ["mdi:pause-circle-outline", "On hold in bay", "#92400e", "#fef3c7"] }[info.state];
+  if (!m) return null;
+  const t = info.since ? new Date(info.since) : null;
+  const when = t && !isNaN(t) ? ` · ${t.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}` : "";
+  return (
+    <div className="mt-1">
+      <span className="d-inline-flex align-items-center gap-1 small fw-semibold rounded-pill px-2 py-1 text-nowrap" style={{ color: m[2], background: m[3] }}
+        title={`${info.bayName || "Bay"}${info.holdReason ? ` · ${info.holdReason}` : ""}`}>
+        <Icon icon={m[0]} width="14" height="14" /> {m[1]}{info.bayName ? ` (${info.bayName})` : ""}{when}
+      </span>
+    </div>
+  );
+}
+
+function StageCell({ job, bay }) {
   const done = job.status === "COMPLETED", cancelled = job.status === "CANCELLED";
   const live = !done && !cancelled;
   const color = done ? "#16a34a" : cancelled ? "#64748b" : getDepartmentUi(job.departmentName).color;
@@ -150,6 +168,7 @@ function StageCell({ job }) {
         ) : null)}
       </div>
       <JobStartBadge job={job} />
+      <BayBadge info={bay} />
     </div>
   );
 }
@@ -218,6 +237,8 @@ export default function JobsTable({ onView }) {
     { pollingInterval: 30000 }
   );
   const pageRows = data?.rows ?? [];
+  const bayIds = pageRows.filter((j) => j.status === "IN_PROGRESS").map((j) => j.id).join(",");
+  const { data: bayStatus } = useGetJobBayStatusQuery(bayIds, { skip: !bayIds, pollingInterval: 30000 });
   const total = data?.total ?? 0;
   const pageCount = Math.max(1, Math.ceil(total / pageSize));
   const current = Math.min(page, pageCount);
@@ -387,7 +408,7 @@ export default function JobsTable({ onView }) {
                       <td><ConsultantCell name={j.consultantName} mobile={j.consultantMobile} /></td>
                       <td><AppointmentCell job={j} /></td>
                       <td><DeptBadge name={j.departmentName} /></td>
-                      <td><StageCell job={j} /></td>
+                      <td><StageCell job={j} bay={bayStatus?.[j.id]} /></td>
                       <td className="text-end">{renderActions(j)}</td>
                     </tr>
                   ))}
@@ -413,7 +434,7 @@ export default function JobsTable({ onView }) {
                   <div className="mb-2"><ConsultantCell name={j.consultantName} mobile={j.consultantMobile} /></div>
                   {j.appointmentDate && <div className="mb-2"><AppointmentCell job={j} /></div>}
                   <div className="mb-2"><DeptBadge name={j.departmentName} /></div>
-                  <StageCell job={j} />
+                  <StageCell job={j} bay={bayStatus?.[j.id]} />
                   <div className="mt-2">{renderActions(j, true)}</div>
                 </div>
               ))}

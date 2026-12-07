@@ -19,7 +19,9 @@ export const OPEN_COMPLAINT_EVENT = "autopromax:open-complaint";
 // Props: job { id, jobNo, regNo }, block (full-width buttons for the mobile cards)
 export default function PreDepartmentActions({ job, block = false }) {
   const { data: pre, isLoading } = useGetPreEvidenceQuery(job.id);
-  const { data: departments = [] } = useGetDepartmentsQuery();
+  const { data: allDepartments = [] } = useGetDepartmentsQuery();
+  // a job transferred from another department already has its department: only that one can be confirmed
+  const departments = job.departmentName ? allDepartments.filter((d) => d.name === job.departmentName) : allDepartments;
   const [setJobDepartment, { isLoading: saving }] = useSetJobDepartmentMutation();
   const [open, setOpen] = useState(false);
   const [deptOpen, setDeptOpen] = useState(false); // "Next: Select Department" step

@@ -1135,11 +1135,11 @@ export const apiSlice = createApi({
       query: () => `/Inventory/inventory/lookups`,
       providesTags: ["Inventory"],
     }),
-    GetInventoryItems: builder.query({              // { q?, categoryId?, low?, all? }
-      query: ({ q = "", categoryId = "", low = false, all = false } = {}) =>
-        `/Inventory/inventory/items?q=${encodeURIComponent(q)}&categoryId=${categoryId}&low=${low ? 1 : 0}&all=${all ? 1 : 0}`,
-      providesTags: ["Inventory"],
-    }),
+GetInventoryItems: builder.query({              // { q?, categoryId?, low?, all?, page?, pageSize? }
+  query: ({ q = "", categoryId = "", low = false, all = false, page = 1, pageSize = 25 } = {}) =>
+    `/Inventory/inventory/items?q=${encodeURIComponent(q)}&categoryId=${categoryId}&low=${low ? 1 : 0}&all=${all ? 1 : 0}&page=${page}&pageSize=${pageSize}`,
+  providesTags: ["Inventory"],
+}),
     AddInventoryItem: builder.mutation({            // { name, categoryId, partNo, brand, quality, unit, price, reorderLevel }
       query: (body) => ({ url: `/Inventory/inventory/items`, method: "POST", body }),
       invalidatesTags: ["Inventory"],
@@ -1203,6 +1203,11 @@ InvSend: builder.mutation({                   // { url, method = "POST", body }
     }),
     checkReferralCode: builder.query({
       query: (code) => `/api/customers/referral/${encodeURIComponent(code)}`,
+    }),
+
+        ReplaceSpareQuote: builder.mutation({           // { id, partId, qty }
+      query: ({ id, ...body }) => ({ url: `/Inventory/inventory/quotes/${id}/replace`, method: "POST", body }),
+      invalidatesTags: ["Inventory", "Evidence"],
     }),
 
 
@@ -1374,5 +1379,6 @@ useJobPartActionMutation,
 useInvGetQuery,
   useInvSendMutation,
  useGetCustomerSourcesQuery, 
- useLazyCheckReferralCodeQuery 
+ useLazyCheckReferralCodeQuery,
+ useReplaceSpareQuoteMutation 
 } = apiSlice

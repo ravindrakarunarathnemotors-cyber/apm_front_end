@@ -6,7 +6,7 @@ import { Button, Col, Form, FormControl, FormSelect, Row } from "react-bootstrap
 import { Icon } from "@iconify/react";
 import Field from "./Field";
 import CustomerSearch from "./CustomerSearch";
-import { useGetDepartmentsQuery } from "@/store/features/apiSlice";
+import { useGetDepartmentsQuery, useGetEmployeesQuery } from "@/store/features/apiSlice";
 import { useGetCustomerGroupsQuery, useGetCustomerSourcesQuery, useLazyCheckReferralCodeQuery } from "./customerExtrasApi";
 
 export const VEHICLE_TYPES = ["Car", "SUV", "Van", "Jeep", "Pickup / Cab", "Lorry", "Bus", "Motorbike", "Three-wheeler", "Other"];
@@ -67,6 +67,134 @@ function SectionHead({ icon, color = "#111827", title, subtitle, right }) {
   );
 }
 
+/* ---------- appointment date and time: quick day buttons + time slots, nothing in the past ---------- */
+const pad2 = (n) => String(n).padStart(2, "0");
+const ymdLocal = (d) => `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+const todayStr = () => ymdLocal(new Date());
+const nowHm = () => { const d = new Date(); return `${pad2(d.getHours())}:${pad2(d.getMinutes())}`; };
+const dayChip = (n) => {
+  const d = new Date(); d.setDate(d.getDate() + n);
+  return { value: ymdLocal(d), label: n === 0 ? "Today" : n === 1 ? "Tomorrow" : d.toLocaleDateString("en-GB", { weekday: "short" }), sub: d.toLocaleDateString("en-GB", { day: "2-digit", month: "short" }) };
+};
+const DAY_CHIPS = [0, 1, 2, 3, 4];
+const slotLabel = (t) => { const [h, m] = t.split(":").map(Number); return `${h % 12 || 12}:${pad2(m)} ${h >= 12 ? "PM" : "AM"}`; };
+const OPEN_H = 8, CLOSE_H = 18;                                    // office hours: 8:00 AM to 6:00 PM
+const HOURS = [8, 9, 10, 11, 12, 1, 2, 3, 4, 5, 6];                // every hour has only one possible AM/PM
+const apOf = (h) => (h >= 8 && h <= 11 ? "AM" : "PM");
+const MINUTES = Array.from({ length: 12 }, (_, i) => pad2(i * 5));   // 00, 05 ... 55
+const to24 = (h12, ap) => (ap === "AM" ? h12 % 12 : (h12 % 12) + 12);
+
+function ApptWhen({ date, time, errDate, errTime, onDate, onTime }) {
+  const today = todayStr();
+  const isToday = date === today;
+  const now = nowHm();
+  const [part, setPart] = useState({ h: "", m: "", ap: "AM" });        // AM is the default; what is chosen so far, before all three are set
+  const cur = time ? { h: String((Number(time.slice(0, 2)) % 12) || 12), m: time.slice(3, 5), ap: Number(time.slice(0, 2)) >= 12 ? "PM" : "AM" } : part;
+  const set = (k, v) => {
+    const n = { ...cur, [k]: v };
+    if (k === "h") n.ap = apOf(Number(v));                                 // 8-11 are AM, 12-6 are PM
+    if (k === "ap" && n.h && apOf(Number(n.h)) !== v) n.h = "";            // that hour is outside office hours for this AM/PM
+    if (to24(Number(n.h || 0), n.ap) >= CLOSE_H && n.m !== "" && n.m !== "00") n.m = "00";   // closes at 6:00 PM sharp
+    setPart(n);
+    onTime(n.h && n.m !== "" && n.ap ? `${pad2(to24(Number(n.h), n.ap))}:${n.m}` : "");
+  };
+  // today: an hour is greyed out when all of it has passed
+  const hourPassed = (h, ap) => isToday && ap && to24(h, ap) < Number(now.slice(0, 2));
+  const pickDate = (v) => { onDate(v); if (v === today && time && time <= now) setPart({ h: "", m: "", ap: "AM" }); };
+  const chosenLabel = date && time ? new Date(`${date}T00:00:00`).toLocaleDateString("en-GB", { weekday: "long", day: "2-digit", month: "long" }) + ` at ${slotLabel(time)}` : "";
+  return (
+    <div className="aw">
+      <div className="aw-lbl">Appointment date <span className="text-danger">*</span></div>
+      <div className="aw-days">
+        {DAY_CHIPS.map((n) => { const c = dayChip(n); return (
+          <button type="button" key={c.value} className={`aw-day ${date === c.value ? "on" : ""}`} onClick={() => pickDate(c.value)}>
+            <b>{c.label}</b><small>{c.sub}</small>
+          </button>
+        ); })}
+        <label className={`aw-day aw-pick ${date && !DAY_CHIPS.some((n) => dayChip(n).value === date) ? "on" : ""}`}>
+          <b>Other date</b>
+          <input type="date" min={today} value={date || ""} onChange={(e) => pickDate(e.target.value && e.target.value < today ? today : e.target.value)} aria-label="Other appointment date" />
+        </label>
+      </div>
+      {errDate && <div className="aw-err">{errDate}</div>}
+
+      <div className="aw-lbl mt-3">Appointment time <span className="text-danger">*</span> <span className="aw-hrs">Open 8:00 AM to 6:00 PM</span></div>
+      <div className="aw-time">
+        <select className="aw-sel" value={cur.h} onChange={(e) => set("h", e.target.value)} aria-label="Hour">
+          <option value="">Hour</option>
+          {HOURS.map((h) => <option key={h} value={h} disabled={hourPassed(h, apOf(h))}>{h}</option>)}
+        </select>
+        <span className="aw-colon">:</span>
+        <select className="aw-sel" value={cur.m} onChange={(e) => set("m", e.target.value)} aria-label="Minutes">
+          <option value="">Min</option>
+          {MINUTES.filter((m) => !(cur.h && to24(Number(cur.h), apOf(Number(cur.h))) >= CLOSE_H && m !== "00")).map((m) => <option key={m} value={m}>{m}</option>)}
+        </select>
+        <div className="aw-ap" role="radiogroup" aria-label="AM or PM">
+          {["AM", "PM"].map((ap) => <button type="button" key={ap} role="radio" aria-checked={cur.ap === ap} className={cur.ap === ap ? "on" : ""} onClick={() => set("ap", ap)}>{ap}</button>)}
+        </div>
+      </div>
+      {errTime && <div className="aw-err">{errTime}</div>}
+      {chosenLabel && <div className="aw-sum"><Icon icon="mdi:calendar-check" width="18" height="18" /> {chosenLabel}</div>}
+    </div>
+  );
+}
+
+/* ---------- Sales Officer: type to search the employees, then pick one ---------- */
+function OfficerPicker({ value, onChange }) {
+  const { data: rows = [], isLoading } = useGetEmployeesQuery();
+  const people = rows
+    .filter((p) => p.status !== "Resigned")
+    .map((p) => ({ key: p.dbId ?? p.id, name: String(p.name || ""), no: p.id, designation: p.designation }))
+    .filter((p) => p.name)
+    .sort((a, b) => a.name.localeCompare(b.name));
+  const [q, setQ] = useState("");
+  const [open, setOpen] = useState(false);
+  const [hi, setHi] = useState(0);
+  const term = q.trim().toLowerCase();
+  const list = people.filter((p) => !term || `${p.name} ${p.no || ""} ${p.designation || ""}`.toLowerCase().includes(term)).slice(0, 50);
+  const pick = (p) => { onChange(p.name); setQ(""); setOpen(false); };
+  const clear = () => { onChange(""); setQ(""); setHi(0); };
+  const onKey = (ev) => {
+    if (ev.key === "ArrowDown") { ev.preventDefault(); setOpen(true); setHi((h) => Math.min(h + 1, list.length - 1)); }
+    else if (ev.key === "ArrowUp") { ev.preventDefault(); setHi((h) => Math.max(h - 1, 0)); }
+    else if (ev.key === "Enter" && open) { ev.preventDefault(); if (list[hi]) pick(list[hi]); }
+    else if (ev.key === "Escape") setOpen(false);
+  };
+  return (
+    <div className="op-wrap">
+      {value && !open ? (
+        <div className="op-chip">
+          <span className="op-av">{value.trim().charAt(0).toUpperCase()}</span>
+          <span className="op-name">{value}</span>
+          <button type="button" className="op-x" onClick={clear} aria-label="Change sales officer"><Icon icon="mdi:close" width="16" height="16" /></button>
+        </div>
+      ) : (
+        <>
+          <input
+            className="op-in" type="text" autoComplete="off" value={q}
+            placeholder={isLoading ? "Loading employees..." : "Type a name to search"}
+            onChange={(ev) => { setQ(ev.target.value); setOpen(true); setHi(0); }}
+            onFocus={() => setOpen(true)}
+            onBlur={() => setTimeout(() => setOpen(false), 150)}
+            onKeyDown={onKey}
+          />
+          {open && (
+            <div className="op-list" role="listbox">
+              {list.length === 0 && <div className="op-none">{people.length ? "No employee matches" : "No employees found"}</div>}
+              {list.map((p, i) => (
+                <button type="button" key={p.key} role="option" aria-selected={i === hi} className={`op-item ${i === hi ? "on" : ""}`} onMouseDown={(ev) => ev.preventDefault()} onClick={() => pick(p)}>
+                  <span className="op-av">{p.name.charAt(0).toUpperCase()}</span>
+                  <span className="op-txt"><b>{p.name}</b><small>{[p.no, p.designation].filter(Boolean).join(" · ")}</small></span>
+                </button>
+              ))}
+            </div>
+          )}
+        </>
+      )}
+    </div>
+  );
+}
+
 export default function StageOneForm({
   part = 0,
   leaving = false,
@@ -97,6 +225,12 @@ export default function StageOneForm({
   const [refState, setRefState] = useState(null); // null | "checking" | { valid, customerName }
 
   useEffect(() => { setValue("sourceRequiresReferral", needsReferral); }, [needsReferral, setValue]);
+  // the "Does this vehicle come with an appointment?" buttons: Yes shows the date / time fields, No clears them
+  const setAppointment = (i, on) => {
+    const n = (k) => `vehicles.${i}.${k}`;
+    setValue(n("isAppointment"), on, { shouldDirty: true, shouldValidate: true });
+    if (!on) ["appointmentDate", "appointmentTime", "appointmentDepartmentId", "salesOfficer"].forEach((k) => setValue(n(k), ""));
+  };
   useEffect(() => {
     const code = String(referredByCode || "").trim();
     if (!needsReferral || code.length < 4) { setRefState(null); return undefined; }
@@ -159,9 +293,46 @@ export default function StageOneForm({
         .ap-box.on .ap-head { background: #f3f4f6; border-radius: 12px 12px 0 0; }
         .ap-title { font-weight: 600; color: #111827; font-size: .95rem; }
         .ap-sub { color: #6b7280; font-size: .8rem; }
-        .ap-switch { margin: 0; min-height: 0; } .ap-switch .form-check-input { width: 2.6em; height: 1.4em; cursor: pointer; margin: 0; }
-        .ap-switch .form-check-input:checked { background-color: #111827; border-color: #111827; }
-        .ap-switch .form-check-input:focus { box-shadow: 0 0 0 .2rem rgba(17,24,39,.15); border-color: #9ca3af; }
+        .ap-head { flex-wrap: wrap; padding: 14px 16px; }
+        .ap-title { font-size: 1rem; font-weight: 700; }
+        .aw { padding: 12px 0 4px; width: 100%; }
+        .aw-lbl { font-size: .78rem; font-weight: 700; color: #374151; margin-bottom: 8px; }
+        .aw-days { display: flex; flex-wrap: wrap; gap: 8px; }
+        .op-wrap { position: relative; }
+        .op-in { width: 100%; min-height: 46px; border: 1.5px solid #d1d5db; border-radius: 11px; padding: 0 14px; background: #fff; font-size: 1rem; color: #111827; }
+        .op-in:focus { outline: 0; border-color: #111827; box-shadow: 0 0 0 3px rgba(17,24,39,.1); }
+        .op-list { position: absolute; z-index: 30; left: 0; right: 0; top: calc(100% + 4px); max-height: 260px; overflow-y: auto; background: #fff; border: 1.5px solid #e5e7eb; border-radius: 12px; box-shadow: 0 12px 28px rgba(0,0,0,.14); padding: 4px; }
+        .op-item { display: flex; align-items: center; gap: 10px; width: 100%; border: 0; background: transparent; text-align: left; padding: 8px 10px; border-radius: 9px; min-width: 0; }
+        .op-item.on, .op-item:hover { background: #f3f4f6; }
+        .op-txt { display: flex; flex-direction: column; min-width: 0; line-height: 1.2; }
+        .op-txt b { font-size: .95rem; color: #111827; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .op-txt small { color: #6b7280; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .op-av { flex: 0 0 30px; width: 30px; height: 30px; border-radius: 50%; background: #111827; color: #fff; display: inline-flex; align-items: center; justify-content: center; font-weight: 800; font-size: .85rem; }
+        .op-none { padding: 12px; color: #6b7280; text-align: center; }
+        .op-chip { display: flex; align-items: center; gap: 10px; min-height: 46px; border: 1.5px solid #111827; border-radius: 11px; padding: 6px 8px 6px 8px; background: #fff; min-width: 0; }
+        .op-name { flex: 1 1 auto; min-width: 0; font-weight: 700; color: #111827; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .op-x { flex: 0 0 auto; width: 30px; height: 30px; border: 0; border-radius: 50%; background: #f3f4f6; color: #374151; display: inline-flex; align-items: center; justify-content: center; }
+        .aw-hrs { font-weight: 500; color: #6b7280; margin-left: 6px; font-size: 12px; }
+        .aw-day { display: inline-flex; flex-direction: column; align-items: center; justify-content: center; min-width: 78px; flex: 1 1 78px; max-width: 150px; min-height: 58px; padding: 6px 12px; border: 1.5px solid #d1d5db; border-radius: 12px; background: #fff; color: #374151; margin: 0; cursor: pointer; line-height: 1.15; }
+        .aw-day small { color: #6b7280; font-size: .74rem; } .aw-day:hover { border-color: #111827; }
+        .aw-day.on { background: #111827; border-color: #111827; color: #fff; } .aw-day.on small { color: rgba(255,255,255,.75); }
+        .aw-pick input { border: 0; outline: 0; background: transparent; color: inherit; font-size: .8rem; width: 100%; min-width: 0; padding: 0; color-scheme: light; } .aw-pick.on input { color-scheme: dark; }
+        .aw-time { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+        .aw-sel { min-height: 46px; min-width: 0; flex: 0 1 100px; border: 1.5px solid #d1d5db; border-radius: 11px; padding: 0 34px 0 14px; -webkit-appearance: none; appearance: none; background: #fff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%23374151' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E") no-repeat right 12px center / 14px; font-weight: 700; font-size: 1rem; color: #111827; }
+        .aw-sel:focus { outline: 0; border-color: #111827; box-shadow: 0 0 0 3px rgba(17,24,39,.1); }
+        .aw-colon { font-weight: 800; font-size: 1.2rem; color: #6b7280; }
+        .aw-ap { display: inline-flex; gap: 4px; padding: 4px; background: #f3f4f6; border-radius: 12px; margin-left: 4px; }
+        .aw-ap button { min-height: 38px; min-width: 56px; border: 0; border-radius: 9px; background: transparent; color: #4b5563; font-weight: 800; } .aw-ap button.on { background: #111827; color: #fff; }
+        .aw-err { color: #b91c1c; font-size: .8rem; margin-top: 6px; }
+        .aw-sum { margin-top: 10px; display: inline-flex; align-items: center; gap: 8px; padding: 8px 12px; border-radius: 10px; background: #f3f4f6; color: #111827; font-weight: 600; font-size: .9rem; }
+        @media (max-width: 575px) { .aw-day { flex: 1 1 calc(33% - 8px); max-width: none; } .aw-sel { flex: 1 1 0; } .aw-ap { margin-left: 0; width: 100%; } .aw-ap button { flex: 1; } }
+        .ap-seg { display: flex; gap: 6px; padding: 4px; background: #f3f4f6; border-radius: 14px; flex: 1 1 340px; min-width: 0; max-width: 100%; }
+        .ap-seg button { display: inline-flex; align-items: center; justify-content: center; gap: 8px; flex: 1 1 0; min-width: 0; min-height: 46px; padding: 6px 12px; border: 0; border-radius: 11px; background: transparent; color: #4b5563; font-weight: 700; font-size: .92rem; white-space: normal; text-align: center; line-height: 1.15; transition: background .15s, color .15s; }
+        .ap-seg button:hover { color: #111827; background: #e5e7eb; }
+        .ap-seg button.on { background: #111827; color: #fff; box-shadow: 0 4px 10px -6px rgba(17,24,39,.6); }
+        .ap-seg button:focus-visible { outline: 3px solid rgba(17,24,39,.25); outline-offset: 2px; }
+        .ap-head .flex-grow-1 { flex: 1 1 220px; min-width: 0; }
+        @media (max-width: 575px) { .ap-seg { flex-direction: column; } }
         .ap-fields .form-control:focus, .ap-fields .form-select:focus { border-color: #374151; box-shadow: 0 0 0 .2rem rgba(17,24,39,.1); }
         .ap-fields { padding: 4px 14px 10px; border-top: 1px solid #f3f4f6; background: #fafafa; border-radius: 0 0 12px 12px; }
         .step-panel { animation-duration: ${ANIM_MS}ms; animation-fill-mode: both; animation-timing-function: ease; }
@@ -355,31 +526,34 @@ export default function StageOneForm({
                       <div className="ap-head">
                         <span className="ap-ic"><Icon icon="mdi:calendar-clock" width="20" height="20" /></span>
                         <div className="flex-grow-1">
-                          <div className="ap-title">This vehicle comes with an appointment</div>
-                          <div className="ap-sub">{currentVehicles[index]?.isAppointment ? "Date and time are required. No job is started now; the appointment is listed in Appointments." : "Turn on if the customer booked a visit."}</div>
+                          <div className="ap-title">Does this vehicle come with an appointment?</div>
+                          <div className="ap-sub">{currentVehicles[index]?.isAppointment ? "Date and time are required. No job is started now; the appointment is listed in Appointments." : "Choose “Yes” if the customer booked a visit. Otherwise the job starts when you finish."}</div>
                         </div>
-                        <Form.Check
-                          type="switch"
-                          id={`appt-${field.id}`}
-                          aria-label="This vehicle comes with an appointment"
-                          className="ap-switch"
-                          {...register(name("isAppointment"), {
-                            onChange: (ev) => {
-                              if (!ev.target.checked) {
-                                ["appointmentDate", "appointmentTime", "appointmentDepartmentId", "salesOfficer"].forEach((k) => setValue(name(k), ""));
-                              }
-                            },
-                          })}
-                        />
+                        <div className="ap-seg" role="radiogroup" aria-label="Does this vehicle come with an appointment?">
+                          <button type="button" role="radio" aria-checked={!currentVehicles[index]?.isAppointment} className={!currentVehicles[index]?.isAppointment ? "on" : ""}
+                            onClick={() => setAppointment(index, false)}>
+                            <Icon icon="mdi:car-wrench" width="20" height="20" /> No, start the job now
+                          </button>
+                          <button type="button" role="radio" aria-checked={!!currentVehicles[index]?.isAppointment} className={currentVehicles[index]?.isAppointment ? "on" : ""}
+                            onClick={() => setAppointment(index, true)}>
+                            <Icon icon="mdi:calendar-check" width="20" height="20" /> Yes, it has an appointment
+                          </button>
+                        </div>
                       </div>
                       {currentVehicles[index]?.isAppointment && (
                         <Row className="ap-fields g-0">
-                          <Field label="Appointment Date" required icon="mdi:calendar-check-outline" error={e.appointmentDate?.message}>
-                            <FormControl autoComplete="off" type="date" isInvalid={!!e.appointmentDate} {...register(name("appointmentDate"))} />
-                          </Field>
-                          <Field label="Appointment Time" required icon="mdi:clock-outline" error={e.appointmentTime?.message}>
-                            <FormControl autoComplete="off" type="time" isInvalid={!!e.appointmentTime} {...register(name("appointmentTime"))} />
-                          </Field>
+                          <Col md="12" className="mb-2">
+                            <ApptWhen
+                              date={currentVehicles[index]?.appointmentDate || ""} time={currentVehicles[index]?.appointmentTime || ""}
+                              errDate={e.appointmentDate?.message} errTime={e.appointmentTime?.message}
+                              onDate={(v) => {
+                                setValue(name("appointmentDate"), v, { shouldDirty: true, shouldValidate: true });
+                                const t = currentVehicles[index]?.appointmentTime;
+                                if (v === todayStr() && t && t <= nowHm()) setValue(name("appointmentTime"), "", { shouldDirty: true });   // that time has passed today
+                              }}
+                              onTime={(v) => setValue(name("appointmentTime"), v, { shouldDirty: true, shouldValidate: true })}
+                            />
+                          </Col>
                           <Field label="Department" icon="mdi:domain" error={e.appointmentDepartmentId?.message}>
                             <FormSelect autoComplete="off" {...register(name("appointmentDepartmentId"))}>
                               <option value="">Select department</option>
@@ -387,7 +561,7 @@ export default function StageOneForm({
                             </FormSelect>
                           </Field>
                           <Field label="Sales Officer" icon="mdi:account-tie-outline" error={e.salesOfficer?.message}>
-                            <FormControl autoComplete="off" type="text" maxLength={100} {...register(name("salesOfficer"))} placeholder="Enter sales officer" />
+                            <OfficerPicker value={currentVehicles[index]?.salesOfficer || ""} onChange={(v) => setValue(name("salesOfficer"), v, { shouldDirty: true, shouldValidate: true })} />
                           </Field>
                         </Row>
                       )}

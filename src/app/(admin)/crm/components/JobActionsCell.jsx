@@ -61,8 +61,8 @@ export default function JobActionsCell({ job, block = false }) {
   const { data: icDept } = useGetInternalCheckDepartmentQuery(dept, skip);
   const { data: wdDept } = useGetWashDeliveryDepartmentQuery(dept, skip);
 
-  // Stage 4: the job has no department yet -> "Select Department" (same call as the CRM jobs table)
-  const waitingForDepartment = job.status === "IN_PROGRESS" && job.stageNo === DEPARTMENT_STAGE_NO && !job.departmentName;
+  // Stage 4: Vehicle Evidence, then "Select Department" (a transferred job only offers its own department)
+  const waitingForDepartment = job.status === "IN_PROGRESS" && job.stageNo === DEPARTMENT_STAGE_NO;   // a job transferred from another department already has its department: it still starts here (Vehicle Evidence)
   const [notifyInvoiceReady] = useNotifyInvoiceReadyMutation();   // the job is completed -> the Sales Invoice team gets a notification
   const [viewOpen, setViewOpen] = useState(false);
   const [complaintOpen, setComplaintOpen] = useState(false);
@@ -234,7 +234,7 @@ export default function JobActionsCell({ job, block = false }) {
   // Job Completed / copy the job card to the Account Department (after the transfer stage)
   const jobEndStage = evDept?.jobEndStageNo;
   if (evDept?.hasJobEnd && jobEndStage && reach(jobEndStage)) {
-    const open = job.stageNo === jobEndStage;
+    const open = job.stageNo === jobEndStage && job.status === "IN_PROGRESS";   // a COMPLETED job (transferred out) keeps stage 15 but is no longer "End Job"
     list.push({ key: "jobend", label: open ? "End Job" : "Job End", icon: "mdi:flag-checkered", current: open, run: () => setJobEndOpen(true) });
   }
 

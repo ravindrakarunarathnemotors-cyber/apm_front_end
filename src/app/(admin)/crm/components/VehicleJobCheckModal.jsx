@@ -259,7 +259,6 @@ function CheckForm({ data, onHide, onSaved }) {
     setError("");
     if (complete) {
       if (!all) return fail("Tick every item of the checklist to complete the inspection.");
-      if (!fully) return fail("Switch on “Fully Checked”.");
       if (!signName.trim()) return fail("Select the Team Leader.");
       if (!signature && !saved?.signatureImage) return fail("The Team Leader must draw the signature.");
     }
@@ -373,13 +372,6 @@ function CheckForm({ data, onHide, onSaved }) {
 
         {/* Fully checked + signature */}
         <div className="jc-card">
-          <div className={`jc-full mb-3 ${fully ? "on" : ""}`}>
-            <div>
-              <div className="fw-bold">Fully Checked</div>
-              <div className="small text-muted">{all ? "Every item is ticked." : "Tick every item first."}</div>
-            </div>
-            <Form.Check type="switch" id="jc-full" className="fs-4 mb-0" disabled={readOnly || !all} checked={fully} onChange={(e) => { setError(""); setFully(e.target.checked); }} aria-label="Fully Checked" />
-          </div>
           <div className="jc-title mb-2"><Icon icon="mdi:draw-pen" width="20" height="20" /> Signature of Team Leader</div>
           <div className="mb-2"><EmployeePicker value={signName} onChange={(v) => { setSignName(v); setError(""); }} employees={people} disabled={readOnly} /></div>
           {signedAlready && saved?.signatureImage && !signature && (

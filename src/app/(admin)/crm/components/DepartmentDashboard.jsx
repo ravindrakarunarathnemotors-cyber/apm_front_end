@@ -5,6 +5,7 @@ import { createPortal } from "react-dom";
 import { Badge, Button, ButtonGroup, Card, Col, Form, FormControl, InputGroup, ProgressBar, Row, Spinner, Table } from "react-bootstrap";
 import { Icon } from "@iconify/react";
 import JobStartBadge from "./JobStartBadge";
+import { useGetJobBayStatusQuery } from "./bayStationApi"; // badge: sent to a bay, not finished yet
 import { useGetBayDepartmentQuery, useGetDamageReportDepartmentQuery, useGetEvidenceDepartmentQuery, useGetTeamDepartmentQuery } from "@/store/features/apiSlice";
 // Same folder: the View modal (customer + vehicle + job details + timeline) and the department icons / colours.
 import JobDetailsModal from "./JobDetailsModal";
@@ -192,7 +193,23 @@ function TransferTag({ job }) {
   );
 }
 
-function StageCell({ job }) {
+// Sent to a bay and the bay has not finished yet: WAITING (sent, not started) / WORKING / HOLD
+function BayBadge({ info }) {
+  const m = info && { WAITING: ["mdi:timer-sand", "Sent to bay · not started", "#92400e", "#fef3c7"], WORKING: ["mdi:wrench-clock", "Working in bay", "#1e293b", "#e2e8f0"], HOLD: ["mdi:pause-circle-outline", "On hold in bay", "#92400e", "#fef3c7"] }[info.state];
+  if (!m) return null;
+  const t = info.since ? new Date(info.since) : null;
+  const when = t && !isNaN(t) ? t.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" }) : "";
+  return (
+    <div className="mt-1" title={`${info.bayName || "Bay"}${info.holdReason ? ` · ${info.holdReason}` : ""}`}>
+      <span className="d-inline-flex align-items-start gap-1 small fw-semibold rounded-3 px-2 py-1 lh-sm" style={{ color: m[2], background: m[3] }}>
+        <Icon icon={m[0]} width="14" height="14" className="flex-shrink-0 mt-1" />
+        <span>{m[1]}{info.bayName ? ` · ${info.bayName}` : ""}{when ? ` · ${when}` : ""}</span>
+      </span>
+    </div>
+  );
+}
+
+function StageCell({ job, bay }) {
   const done = job.status === "COMPLETED", cancelled = job.status === "CANCELLED";
   const live = !done && !cancelled;
   const color = done ? "#16a34a" : cancelled ? "#64748b" : getDepartmentUi(job.departmentName).color;
@@ -222,6 +239,7 @@ function StageCell({ job }) {
         </span>
       ) : null)}
       <JobStartBadge job={job} />
+      {live && <BayBadge info={bay} />}
     </div>
   );
 }
@@ -360,6 +378,8 @@ export default function DepartmentDashboard({ department }) {
     { pollingInterval: 60000, refetchOnMountOrArgChange: true }
   );
   const jobs = pageData?.rows || []; // the jobs of the current page
+  const bayIds = jobs.filter((j) => j.status === "IN_PROGRESS").map((j) => j.id).join(",");
+  const { data: bayStatus } = useGetJobBayStatusQuery(bayIds, { skip: !bayIds, pollingInterval: 30000 });
   const sz = pageData?.pageSize ?? PAGE_SIZE; // the page size the SERVER used
   const totalPages = Math.max(1, Math.ceil((pageData?.total || 0) / sz));
 
@@ -811,7 +831,7 @@ export default function DepartmentDashboard({ department }) {
                             <ContactButtons job={j} size={32} />
                           </div>
                         </td>
-                        <td><StageCell job={j} /></td>
+                        <td><StageCell job={j} bay={bayStatus?.[j.id]} /></td>
                         <td><AppointmentCell job={j} /></td>
                         <td className="small lh-sm">
                           <div className="d-flex align-items-start gap-1"><Icon icon="mdi:account-tie-outline" width="15" height="15" className="text-muted mt-1 flex-shrink-0" /><span className="text-break">{j.consultantName || "-"}</span></div>
@@ -848,7 +868,7 @@ export default function DepartmentDashboard({ department }) {
                     </div>
                     {j.appointmentDate && <div className="mt-2"><AppointmentCell job={j} /></div>}
                     {j.customerMatter && <div className="small fst-italic mt-2">“{j.customerMatter}”</div>}
-                    <div className="mt-2"><StageCell job={j} /></div>
+                    <div className="mt-2"><StageCell job={j} bay={bayStatus?.[j.id]} /></div>
                     <div className="mt-2"><ViewButton job={j} block /></div>
                   </div>
                 ))}

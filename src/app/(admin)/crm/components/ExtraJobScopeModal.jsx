@@ -240,6 +240,15 @@ function PartSearch({ onAdd, disabled }) {
           {!isFetching && data.length === 0 && <div className="small text-muted p-3">No spare part found for "{dq}". Add it manually below.</div>}
           {data.map((p) => (
             <button key={p.id} type="button" disabled={disabled} onClick={() => pick(p)} className={`d-flex align-items-center gap-2 w-100 text-start border-0 border-bottom px-3 py-2 ${added === p.id ? "bg-success-subtle" : "bg-white"}`}>
+              <span
+                role="img" aria-label="Item photo" title={p.imageUrl ? "Click the photo to enlarge" : "No photo"}
+                onClick={(e) => { e.stopPropagation(); if (p.imageUrl) Swal.fire({ title: p.name, imageUrl: p.imageUrl, imageAlt: p.name, imageWidth: 420, showConfirmButton: false, showCloseButton: true }); }}
+                style={{ width: 48, height: 48, flex: "0 0 48px", borderRadius: 8, border: "1px solid #e2e8f0", background: "#f1f5f9", overflow: "hidden", display: "inline-flex", alignItems: "center", justifyContent: "center", cursor: p.imageUrl ? "zoom-in" : "default" }}
+              >
+                {p.imageUrl
+                  ? <img src={p.imageUrl} alt="" loading="lazy" style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+                  : <Icon icon="mdi:image-off-outline" width="22" height="22" style={{ color: "#94a3b8" }} />}
+              </span>
               <div className="flex-grow-1">
                 <div className="fw-semibold">{p.name}</div>
                 <div className="small text-muted">{[p.sku && `SKU ${p.sku}`, p.partNo, p.brand, p.quality].filter(Boolean).join(" · ") || "-"}</div>
@@ -592,7 +601,7 @@ function ScopeEditor({ job, scope, onBack }) {
 ${showTime ? `<p class="note">Estimated time of repair: <b>${esc(timeText(f) || "-")}</b></p>` : ""}
 ${f.rootCauses.length ? `<p class="note"><b>Findings:</b> ${f.rootCauses.map(esc).join("; ")}</p>` : ""}
 ${items.ownParts.length ? `<p class="note"><b>Spare parts provided by the customer (not charged):</b> ${items.ownParts.map((p) => `${esc(p.name)} × ${p.qty}`).join("; ")}</p>` : ""}
-${items.parts.length || items.quotes.length ? `<h2>Spare parts</h2><table><thead><tr><th>Item</th><th>Brand</th><th ${R}>Qty</th><th ${R}>Unit price</th><th ${R}>Total</th></tr></thead><tbody>${rows(items.parts, (p) => `<tr><td><b>${esc(p.name)}</b></td><td>${esc(p.brand || "-")}</td><td ${R}>${p.qty}</td><td ${R}>${money(AS(p.unitPrice, p.markupPercent))}</td><td ${R}><b>${money(p.qty * AS(p.unitPrice, p.markupPercent))}</b></td></tr>`)}${rows(items.quotes, (q) => `<tr><td><b>${esc(q.description)}</b> (third party)</td><td>-</td><td ${R}>${q.qty || 1}</td><td ${R}>${money(AS(q.price, q.markupPercent))}</td><td ${R}><b>${money((q.qty || 1) * AS(q.price, q.markupPercent))}</b></td></tr>`)}</tbody></table>` : ""}
+${items.parts.length || items.quotes.length ? `<h2>Spare parts</h2><table><thead><tr><th>Item</th><th>Brand</th><th ${R}>Qty</th><th ${R}>Unit price</th><th ${R}>Total</th></tr></thead><tbody>${rows(items.parts, (p) => `<tr><td><b>${esc(p.name)}</b></td><td>${esc(p.brand || "-")}</td><td ${R}>${p.qty}</td><td ${R}>${money(AS(p.unitPrice, p.markupPercent))}</td><td ${R}><b>${money(p.qty * AS(p.unitPrice, p.markupPercent))}</b></td></tr>`)}${rows(items.quotes, (q) => `<tr><td><b>${esc(q.description)}</b></td><td>-</td><td ${R}>${q.qty || 1}</td><td ${R}>${Number(q.price) > 0 ? money(AS(q.price, q.markupPercent)) : "Pending"}</td><td ${R}>${Number(q.price) > 0 ? `<b>${money((q.qty || 1) * AS(q.price, q.markupPercent))}</b>` : "<b>Pending</b>"}</td></tr>`)}</tbody></table>` : ""}
 ${items.labour.length ? `<h2>Labour</h2><table><thead><tr><th>Work</th><th ${R}>Qty</th><th ${R}>Unit price</th><th ${R}>Amount</th></tr></thead><tbody>${rows(items.labour, (l) => `<tr><td>${esc(childOf(l.description))}</td><td ${R}>${l.qty || 1}</td><td ${R}>${money(A(l.amount, l.markupPercent))}</td><td ${R}><b>${money((l.qty || 1) * A(l.amount, l.markupPercent))}</b></td></tr>`)}</tbody></table>` : ""}
 <div class="sum"><div><span>Spare parts</span><b>${money(t.spare)}</b></div><div><span>Labour</span><b>${money(t.labour)}</b></div><div class="g"><span>${approved ? "Approved total" : "Estimated total"}</span><span>${money(t.total)}</span></div></div>
 ${termsHtml(termsData?.terms?.estimate)}

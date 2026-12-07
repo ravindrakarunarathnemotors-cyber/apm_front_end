@@ -15,9 +15,22 @@ const dryingCheckApi = apiSlice.injectEndpoints({
       query: ({ jobId, ...body }) => ({ url: `/drying_check/jobs/${jobId}/drying-check`, method: "PUT", body }),
       invalidatesTags: ["Evidence", "Jobs"],
     }),
+    // live draft while the washer works: { jobId, draft }  (no stock / request / invoice side effects, no refetch)
+    saveDryingDraft: builder.mutation({
+      query: ({ jobId, draft }) => ({ url: `/drying_check/jobs/${jobId}/drying-check/draft`, method: "PUT", body: { draft } }),
+    }),
+    // the washer confirms the requested items (issued by Inventory) were received: jobId
+    receiveDryingRequest: builder.mutation({
+      query: (jobId) => ({ url: `/drying_check/jobs/${jobId}/drying-check/receive`, method: "POST" }),
+      invalidatesTags: ["Evidence"],
+    }),
     // stock search for the filters: { kind: "AIR" | "AC", q }
     searchDryingFilterParts: builder.query({
       query: ({ kind, q }) => `/drying_check/drying-filter-parts?kind=${kind}&q=${encodeURIComponent(q || "")}`,
+    }),
+    // items (oils, coolant ...) for a fluid: { fluidId, q }
+    searchDryingFluidParts: builder.query({
+      query: ({ fluidId, q }) => `/drying_check/drying-fluid-parts?fluidId=${fluidId}&q=${encodeURIComponent(q || "")}`,
     }),
     // checklist editing (permission "dryingcheck.manage")
     getDryingItems: builder.query({
@@ -41,7 +54,7 @@ const dryingCheckApi = apiSlice.injectEndpoints({
       query: (body) => ({ url: `/drying_check/drying-fluids`, method: "POST", body }),
       invalidatesTags: ["Evidence"],
     }),
-    updateDryingFluid: builder.mutation({ // { id, name?, pricePerLitre?, isActive? }
+    updateDryingFluid: builder.mutation({ // { id, name?, pricePerLitre?, isActive?, soldLoose?, packLitres? }
       query: ({ id, ...body }) => ({ url: `/drying_check/drying-fluids/${id}`, method: "PATCH", body }),
       invalidatesTags: ["Evidence"],
     }),
@@ -54,9 +67,12 @@ const dryingCheckApi = apiSlice.injectEndpoints({
 
 export const {
   useGetDryingCheckDepartmentQuery,
+  useReceiveDryingRequestMutation,
   useGetDryingCheckQuery,
   useSaveDryingCheckMutation,
+  useSaveDryingDraftMutation,
   useLazySearchDryingFilterPartsQuery,
+  useLazySearchDryingFluidPartsQuery,
   useGetDryingItemsQuery,
   useAddDryingItemMutation,
   useUpdateDryingItemMutation,

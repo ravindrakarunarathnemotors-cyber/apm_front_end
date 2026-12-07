@@ -309,7 +309,7 @@ function ItemModal({ item, lookups, onClose }) {
                     <div className="s4">{lbl("Part number (OEM)")}<FormControl value={form.partNo} onChange={set("partNo")} autoComplete="off" /></div>
                     <div className="s4">{lbl("Internal SKU")}<FormControl value={form.sku} onChange={set("sku")} autoComplete="off" /></div>
                     <div className="s4">{lbl("Barcode")}<FormControl value={form.barcode} onChange={set("barcode")} autoComplete="off" /></div>
-                    <div className="s4">{lbl("Brand")}<CreatableSelect value={form.brand} onChange={(v) => setForm((f) => ({ ...f, brand: v }))} options={BRANDS} extra={lookups.brands} placeholder="Select brand" addLabel="New brand name" icon="mdi:star-circle-outline" /></div>
+                    <div className="s4">{lbl("Brand")}<CreatableSelect value={form.brand} onChange={(v) => setForm((f) => ({ ...f, brand: v }))} options={BRANDS} extra={lookups.brands} placeholder="Select brand" addLabel="New brand name" icon="mdi:star-circle-outline" onAdd={(v) => addOption("BRAND", v)} onManage={() => setManage("BRAND")} /></div>
                     <div className="s4">{lbl("Quality")}<CreatableSelect value={form.quality} onChange={(v) => setForm((f) => ({ ...f, quality: v }))} options={["Standard", ...lookups.qualities]} placeholder="Select quality" addLabel="New quality (e.g. Aftermarket)" icon="mdi:medal-outline" onAdd={(v) => addOption("QUALITY", v)} onManage={() => setManage("QUALITY")} /></div>
                     <div className="s4">{lbl("Unit of measure")}<CreatableSelect value={form.unit} onChange={(v) => setForm((f) => ({ ...f, unit: v }))} options={lookups.units?.length ? lookups.units : UNITS} placeholder="Select unit" addLabel="New unit (e.g. Drum)" icon="mdi:ruler" onAdd={(v) => addOption("UNIT", v)} onManage={() => setManage("UNIT")} /></div>
                     <div className="s12">{lbl("Material classification")}<CreatableSelect value={form.classification} onChange={(v) => setForm((f) => ({ ...f, classification: v }))} options={[]} extra={lookups.classifications || []} placeholder="Select classification" addLabel="New classification (e.g. Genuine part, Consumable)" icon="mdi:sitemap-outline" /></div>
@@ -900,6 +900,16 @@ const LIST_CSS = `
 .it-tile .row2 { display: flex; justify-content: space-between; align-items: flex-end; }
 .it-empty { text-align: center; padding: 60px 20px; color: #64748b; } .it-empty svg { color: #cbd5e1; margin-bottom: 8px; } .it-empty b { display: block; color: #0f172a; font-size: 1.05rem; }
 .it-skel { height: 64px; margin: 8px 16px; border-radius: 10px; background: linear-gradient(90deg, #f1f5f9, #e2e8f0, #f1f5f9); background-size: 200% 100%; animation: itsk 1.2s infinite; } @keyframes itsk { 0% { background-position: 200% 0; } 100% { background-position: -200% 0; } }
+.it-pager { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 16px; border-top: 1px solid #e2e8f0; background: #fff; }
+.it-pinfo { color: #64748b; font-size: .88rem; }
+.it-pnav { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
+.it-pnav button { min-width: 36px; height: 36px; padding: 0 8px; border: 1.5px solid #d4d4d8; border-radius: 10px; background: #fff; color: #111; font-weight: 600; display: inline-flex; align-items: center; justify-content: center; }
+.it-pnav button:hover:not(:disabled):not(.on) { border-color: #111; }
+.it-pnav button.on { background: #111; border-color: #111; color: #fff; }
+.it-pnav button:disabled { opacity: .4; cursor: default; }
+.it-pnav .dots { padding: 0 4px; color: #94a3b8; }
+.it-psize { display: flex; align-items: center; gap: 8px; color: #64748b; font-size: .88rem; margin: 0; }
+.it-psize select { height: 36px; border: 1.5px solid #d4d4d8; border-radius: 10px; padding: 0 8px; background: #fff; color: #111; }
 .it-foot { padding: 10px 16px; color: #64748b; font-size: .85rem; border-top: 1px solid #e2e8f0; background: #f8fafc; display: flex; justify-content: space-between; }
 @media (max-width: 991px) { .it-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } .it-hide-md { display: none; } }
 @media (max-width: 575px) { .it-sel { min-width: 0; flex: 1 1 140px; } .it-search { max-width: none; } .it-kpi b { font-size: 1.1rem; } }
@@ -917,16 +927,32 @@ export default function ItemsTab() {
   const [modal, setModal] = useState(null);                 // { kind: 'item'|'move'|'history', item?, type? }
   const [manageOpen, setManageOpen] = useState(false);
   const [preview, setPreview] = useState(null);             // { url, name } photo shown big
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(25);   // items per page (change the first number to change the default)
   useEffect(() => { const t = setTimeout(() => setDq(q), 300); return () => clearTimeout(t); }, [q]);
+  useEffect(() => { setPage(1); }, [dq, categoryId, stockFilter, showHidden, pageSize]);   // a new search / filter starts from page 1
 
   const { data: lookups } = useGetInventoryLookupsQuery();
-  const { data, isFetching, isError, refetch } = useGetInventoryItemsQuery({ q: dq, categoryId, low: stockFilter === "low", all: showHidden });
+  const { data, isFetching, isError, refetch } = useGetInventoryItemsQuery({ q: dq, categoryId, low: stockFilter === "low", all: showHidden, page, pageSize });
   const items = data?.items || [];
   const open = (kind, item, type) => setModal({ kind, item, type });
   const cats = lookups?.categories || [];
   const filtered = !!(dq || categoryId || stockFilter);
-  const lowCount = items.filter((x) => x.isActive && x.available > 0 && x.isLow).length;
-  const outCount = items.filter((x) => x.isActive && x.available <= 0).length;
+  const total = data?.total ?? items.length;                 // all the items that match (the list shows one page)
+  const pages = data?.pages || 1;
+  const lowCount = data?.lowCount ?? items.filter((x) => x.isActive && x.available > 0 && x.isLow).length;
+  const outCount = data?.outCount ?? items.filter((x) => x.isActive && x.available <= 0).length;
+  useEffect(() => { if (data && page > pages) setPage(pages); }, [data, page, pages]);
+  const from = total === 0 ? 0 : (page - 1) * pageSize + 1;
+  const to = Math.min(total, (page - 1) * pageSize + items.length);
+  const pageNums = (() => {                                  // 1 … 4 5 [6] 7 8 … 20
+    if (pages <= 7) return Array.from({ length: pages }, (_, i) => i + 1);
+    const set = new Set([1, pages, page - 1, page, page + 1]);
+    if (page <= 3) { set.add(2); set.add(3); set.add(4); }
+    if (page >= pages - 2) { set.add(pages - 1); set.add(pages - 2); set.add(pages - 3); }
+    const arr = [...set].filter((n) => n >= 1 && n <= pages).sort((a, b) => a - b);
+    return arr.flatMap((n, i) => (i > 0 && n - arr[i - 1] > 1 ? ["…" + n, n] : [n]));
+  })();
   const loading = !lookups || (isFetching && !data);
 
   const level = (x) => (x.reorderLevel > 0 ? Math.min(100, (x.available / (x.reorderLevel * 2)) * 100) : x.available > 0 ? 100 : 0);
@@ -948,7 +974,7 @@ export default function ItemsTab() {
       <div className="it-head">
         <div className="it-title">
           <span className="ic"><Icon icon="mdi:package-variant-closed" width="24" height="24" /></span>
-          <div><h2>Items &amp; stock</h2><small>{loading ? "Loading..." : `${items.length} item${items.length === 1 ? "" : "s"}${filtered ? " match your filters" : ""}`}</small></div>
+          <div><h2>Items &amp; stock</h2><small>{loading ? "Loading..." : `${total} item${total === 1 ? "" : "s"}${filtered ? " match your filters" : ""}`}</small></div>
         </div>
         <div className="it-actions">
           <button type="button" className="it-btn ghost" onClick={() => setManageOpen(true)}><Icon icon="mdi:tune-variant" width="18" height="18" /> Manage lists</button>
@@ -957,7 +983,7 @@ export default function ItemsTab() {
       </div>
 
       <div className="it-kpis">
-        <div className="it-kpi"><span className="ic"><Icon icon="mdi:package-variant-closed" width="22" height="22" /></span><div><small>Items</small><b>{items.length}</b></div></div>
+        <div className="it-kpi"><span className="ic"><Icon icon="mdi:package-variant-closed" width="22" height="22" /></span><div><small>Items</small><b>{total}</b></div></div>
         <div className="it-kpi"><span className="ic"><Icon icon="mdi:cash-multiple" width="22" height="22" /></span><div><small>Stock value (LKR)</small><b>{money(data?.stockValue || 0)}</b></div></div>
         <div className="it-kpi warn"><span className="ic"><Icon icon="mdi:alert-outline" width="22" height="22" /></span><div><small>Low stock</small><b>{lowCount}</b></div></div>
         <div className="it-kpi bad"><span className="ic"><Icon icon="mdi:package-variant-remove" width="22" height="22" /></span><div><small>Out of stock</small><b>{outCount}</b></div></div>
@@ -1042,7 +1068,22 @@ export default function ItemsTab() {
             })}
           </div>
         )}
-        {!loading && !isError && items.length > 0 && <div className="it-foot"><span>Showing {items.length} item{items.length === 1 ? "" : "s"}</span><span>Stock value LKR {money(data?.stockValue || 0)}</span></div>}
+        {!loading && !isError && items.length > 0 && total > 25 ? (
+          <div className="it-pager">
+            <span className="it-pinfo">{from}–{to} of {total}</span>
+            <div className="it-pnav">
+              <button type="button" disabled={page <= 1} onClick={() => setPage(page - 1)} aria-label="Previous page"><Icon icon="mdi:chevron-left" width="20" height="20" /></button>
+              {pageNums.map((n) => (typeof n === "string"
+                ? <span key={n} className="dots">…</span>
+                : <button key={n} type="button" className={n === page ? "on" : ""} onClick={() => setPage(n)} aria-current={n === page ? "page" : undefined}>{n}</button>))}
+              <button type="button" disabled={page >= pages} onClick={() => setPage(page + 1)} aria-label="Next page"><Icon icon="mdi:chevron-right" width="20" height="20" /></button>
+            </div>
+            <label className="it-psize">Per page
+              <select value={pageSize} onChange={(e) => setPageSize(Number(e.target.value))}>{[25, 50, 100].map((n) => <option key={n} value={n}>{n}</option>)}</select>
+            </label>
+          </div>
+        ) : null}
+        {!loading && !isError && items.length > 0 && <div className="it-foot"><span>Showing {from}–{to} of {total} item{total === 1 ? "" : "s"}</span><span>Stock value LKR {money(data?.stockValue || 0)}</span></div>}
       </div>
 
       {preview && (

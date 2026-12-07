@@ -59,6 +59,8 @@ const InventoryPage = () => {
   // a notification link such as /inventory?tab=jobcards&job=74 opens that tab (also when the page is already open)
   const tabParam = searchParams.get("tab");
   useEffect(() => { if (tabParam && TABS.some((t) => t.key === tabParam)) setTab(tabParam); }, [tabParam]);
+  // ...&job=<id> (push / alert card of a spare part request): that job order is opened and highlighted in Job Orders
+  const focusJob = searchParams.get("job") || null;
 
   // The admin layout wraps every page in <div className="container-xxl"> (max 1320px).
   // While this page is open, lift that limit so the inventory uses the full content width. Other pages are not affected.
@@ -123,7 +125,7 @@ const InventoryPage = () => {
 
       {/* Active tab. "onNavigate" lets the Main tab jump to another tab. */}
       <div className="inv-body" key={active.key} role="tabpanel">
-        <Active onNavigate={setTab} summary={summary} />
+        <Active onNavigate={setTab} summary={summary} focusJob={focusJob} />
       </div>
     </div>
   );

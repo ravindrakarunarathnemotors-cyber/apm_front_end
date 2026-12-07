@@ -275,7 +275,7 @@ export default function CustomerApprovalModal({ jobId, onHide, onSaved }) {
     jobId, estHours: form.estHours === "" ? null : Number(form.estHours), estDays: form.estDays === "" ? null : Number(form.estDays),
     includeSpareParts: form.includeSpareParts, includeLabour: form.includeLabour, manualItems: form.manualItems,
     washOptionIds: form.washOptionIds, sentVia: form.sentVia, decision: form.decision, agreedScope: form.agreedScope,
-    extraNote: form.extraNote, partsBy: form.partsBy, clientPartsFiles: form.clientPartsFiles, clientParts: form.clientParts, unusedParts: form.unusedParts,
+    extraNote: form.extraNote, partsBy: selParts.length === 0 ? "COMPANY" : form.partsBy, clientPartsFiles: form.clientPartsFiles, clientParts: form.clientParts, unusedParts: form.unusedParts,
     thirdPartyRequest: Boolean(saved?.thirdPartyRequest), thirdPartyNote: form.thirdPartyNote,
   });
   const doSave = async () => {
@@ -313,8 +313,8 @@ export default function CustomerApprovalModal({ jobId, onHide, onSaved }) {
     // sending the estimate by SMS is optional: the stage can be completed without it
     if (!form.decision) return problem("Select the customer confirmation.", "decision");
     if (form.decision === "PARTIAL" && form.agreedScope.length === 0) return problem("Tick the repair items the customer agreed to.", "decision");
-    if (!form.partsBy) return problem("Select who provides the spare parts.", "parts");
-    if (form.partsBy === "CLIENT" && form.clientParts.length === 0 && form.clientPartsFiles.length === 0) return problem("Tick the spare parts the customer brings.", "parts");
+    if (selParts.length > 0 && !form.partsBy) return problem("Select who provides the spare parts.", "parts");   // no spare parts / third-party items: nothing to choose
+    if (selParts.length > 0 && form.partsBy === "CLIENT" && form.clientParts.length === 0 && form.clientPartsFiles.length === 0) return problem("Tick the spare parts the customer brings.", "parts");
     const ok = await Swal.fire({ title: "Complete Customer Approval?", text: `${job.jobNo} moves to the next stage. This form can no longer be changed.${unpricedText ? `\n\n${unpricedText}` : ""}`, icon: unpricedText ? "warning" : "question", showCancelButton: true, confirmButtonText: "Complete" });
     if (!ok.isConfirmed) return;
     try {
@@ -454,7 +454,7 @@ export default function CustomerApprovalModal({ jobId, onHide, onSaved }) {
     const ownParts = F.partsBy === "CLIENT" ? selParts.filter((p) => F.clientParts.includes(p.id)) : [];
     const unusedIds = F.partsBy === "CLIENT" ? (F.unusedParts || []) : [];   // "Not used" items are left out of the document
     const docParts = ctx.parts.filter((p) => !ownParts.includes(p) && !unusedIds.includes(p.id));
-    const docQuotes = ctx.quotes.filter((q) => !ownParts.some((o) => o.id === -q.id) && !unusedIds.includes(-q.id));
+    const docQuotes = (ctx.allQuotes || ctx.quotes).filter((q) => !ownParts.some((o) => o.id === -q.id) && !unusedIds.includes(-q.id));
     const docLabour = ctx.labour.filter((l) => F.decision !== "PARTIAL" || F.agreedScope.includes(keyOf(l)));
     // prices as in the Vehicle Job Inspection: the price adjustment % is already inside each unit price
     const adjU = (u, own) => Math.round((Number(u) || 0) * (100 + (own ?? C.pct))) / 100;                     // repair lines
@@ -463,7 +463,7 @@ export default function CustomerApprovalModal({ jobId, onHide, onSaved }) {
     const inclQ = F.includeQuotes ?? F.includeSpareParts;   // third-party quotations: only when selected
     const partRows = [
       ...(F.includeSpareParts ? docParts : []).map((p, n) => `<tr><td class="c">${n + 1}</td><td><b>${esc(p.name)}</b></td><td>${esc(p.brand || "-")}</td><td ${R}>${p.qty}</td><td ${R}>${p.warrantyClaim ? `<s>${money(adjS(p.unitPrice, p.markupPercent))}</s>` : money(adjS(p.unitPrice, p.markupPercent))}</td><td ${R}>${p.warrantyClaim ? WC : `<b>${money(p.qty * adjS(p.unitPrice, p.markupPercent))}</b>`}</td></tr>`),
-      ...(inclQ ? docQuotes : []).map((q, n) => `<tr><td class="c">${(F.includeSpareParts ? docParts.length : 0) + n + 1}</td><td><b>${esc(q.description)}</b> (third party)</td><td>-</td><td ${R}>1</td><td ${R}>${money(adjS(q.quotedPrice))}</td><td ${R}><b>${money(adjS(q.quotedPrice))}</b></td></tr>`),
+      ...(inclQ ? docQuotes : []).map((q, n) => `<tr><td class="c">${(F.includeSpareParts ? docParts.length : 0) + n + 1}</td><td><b>${esc(q.description)}</b></td><td>-</td><td ${R}>1</td><td ${R}>${q.quotedPrice == null ? "Pending" : money(adjS(q.quotedPrice))}</td><td ${R}>${q.quotedPrice == null ? "<b>Pending</b>" : `<b>${money(adjS(q.quotedPrice))}</b>`}</td></tr>`),
     ].join("");
     const labourRows = [
       ...(F.includeLabour ? docLabour.map((l) => `<tr><td>${esc(l.description)}${(l.qty || 1) > 1 ? ` × ${l.qty}` : ""}</td><td ${R}>${l.warrantyClaim ? WC : money((l.qty || 1) * adjU(l.unitPrice ?? l.amount, l.markupPercent))}</td></tr>`) : []),
@@ -824,6 +824,7 @@ ${termsHtml(termsData?.terms?.estimate)}
         </Card>
 
         {/* spare parts provider */}
+        {selParts.length > 0 && (
         <Card anchor="parts" title="Spare Parts Provided by" icon="mdi:cog-transfer-outline" color="#d97706" done={Boolean(form.partsBy)}
           summary={form.partsBy === "COMPANY" ? "Provided by us" : form.partsBy === "CLIENT" ? "Provided by client" : "Not selected"}>
           <Choice disabled={readOnly} value={form.partsBy} onChange={(v) => set({ partsBy: v })} options={[["COMPANY", "Provided by us", "mdi:store-outline"], ["CLIENT", "Provided by client", "mdi:account-outline"]]} />
@@ -918,6 +919,7 @@ ${termsHtml(termsData?.terms?.estimate)}
             </div>
           )}
         </Card>
+        )}
 
         {/* Total estimate + download */}
         <Card anchor="sent" title={`Total Estimate  ${money(calc.total)}`} icon="mdi:cash-multiple" color="#16a34a" done={form.sentVia.length > 0}

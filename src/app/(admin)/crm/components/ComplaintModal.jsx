@@ -11,6 +11,9 @@ import {
 } from "@/store/features/apiSlice";
 import { getDepartmentUi } from "./departmentConfig";
 import ManageOptionsModal from "./ManageOptionsModal";
+import { useDispatch } from "react-redux";
+import { apiSlice } from "@/store/features/apiSlice";
+import { useCancelJobMutation } from "./jobCancelApi";
 
 /* ----------------------------- helpers ----------------------------- */
 const money = (n) => (n === null || n === undefined ? null : `Rs. ${Number(n).toLocaleString()}`);
@@ -84,8 +87,11 @@ function EstimateRow({ title, icon, value, onChange }) {
 }
 
 /* ----------------------------- one type list ----------------------------- */
-function OptionList({ list, selected, onToggle, onClear, color, showChildren = false }) {
-  const single = list.selection === "SINGLE";
+function OptionList({ list, selected, onToggle, onClear, color, showChildren = false, lockedIds = [] }) {
+  const single = list.selection === "SINGLE" && !showChildren;   // the Wash department (showChildren) always allows several types, whatever the list setting says
+  // a type already selected in the department the job was transferred from: the list is shown as it was selected and cannot be changed
+  const locked = list.options.some((o) => lockedIds.includes(o.id));   // the type itself was chosen in the previous department
+  const childLocked = list.options.some((o) => (o.groupName || "").trim() && lockedIds.includes(o.id));   // its child type (price) too; otherwise the child is still chosen here
 
   // This stage shows the parent types only. Their child types (with the labour prices) are used in the later stages.
   // A group that has no parent entry of its own is still shown, so nothing becomes impossible to select.
@@ -97,8 +103,11 @@ function OptionList({ list, selected, onToggle, onClear, color, showChildren = f
   // Wash: after a parent type is selected, its child types (with the price) are shown so one can be picked.
   const childrenOf = (p) => list.options.filter((c) => (c.groupName || "").trim().toLowerCase() === p.name.trim().toLowerCase());
   const isActiveParent = (p) => selected.includes(p.id) || childrenOf(p).some((c) => selected.includes(c.id));
-  const activeParent = showChildren ? visible.find((p) => !(p.groupName || "").trim() && childrenOf(p).length > 0 && isActiveParent(p)) : null;
+  const activeParents = showChildren ? visible.filter((p) => !(p.groupName || "").trim() && childrenOf(p).length > 0 && isActiveParent(p)) : [];
+  const activeParent = single ? activeParents[0] || null : null;   // one list: one parent at a time; a multiple list shows the child types of EVERY selected parent
   const activeChildren = activeParent ? childrenOf(activeParent) : [];
+  const parentLocked = (p) => lockedIds.includes(p.id) || childrenOf(p).some((c) => lockedIds.includes(c.id));   // chosen in the previous department
+  const dis = (p) => (single ? locked : parentLocked(p));
 
   return (
     <div className="mb-4">
@@ -109,7 +118,8 @@ function OptionList({ list, selected, onToggle, onClear, color, showChildren = f
             {single ? "select one" : "select one or more"}
           </Badge>
         </h6>
-        {count > 0 && (
+        {locked && <span className="small text-muted"><Icon icon="mdi:lock-outline" width="16" height="16" /> Selected in the previous department</span>}
+        {count > 0 && !locked && (
           <Button variant="link" size="sm" className="p-0" style={{ color: "#c8102e" }} onClick={onClear}>
             Clear selection
           </Button>
@@ -136,6 +146,7 @@ function OptionList({ list, selected, onToggle, onClear, color, showChildren = f
                   <label
                     className="cm-opt d-flex align-items-start gap-2 p-2 h-100"
                     style={{
+                      ...(dis(o) ? { opacity: 0.65, cursor: "not-allowed" } : {}),
                       minHeight: 52,
                       border: `2px solid ${checked ? "#c8102e" : "#e2e8f0"}`,
                       backgroundColor: checked ? "#fff1f2" : "#fff",
@@ -146,7 +157,8 @@ function OptionList({ list, selected, onToggle, onClear, color, showChildren = f
                       className="mt-1"
                       name={`list-${list.id}`}
                       checked={checked}
-                      onChange={() => onToggle(list, o)}
+                      disabled={dis(o)}
+                      onChange={() => onToggle(list, o, { cascade: showChildren && !single })}
                     />
                     <span className="flex-grow-1">
                       <span className="fw-semibold">{o.name}</span>
@@ -165,6 +177,52 @@ function OptionList({ list, selected, onToggle, onClear, color, showChildren = f
         </div>
       ))}
 
+      {!single && activeParents.map((p) => {
+        const kids = childrenOf(p);
+        return (
+          <div key={p.id} className="mt-3 p-3 rounded-3" style={{ background: "#f8fafc", border: "1.5px solid #e2e8f0" }}>
+            <div className="fw-semibold mb-2" style={{ color: "#111" }}>
+              <Icon icon="mdi:subdirectory-arrow-right" width="18" height="18" /> {p.name}: select one or more
+              {!kids.some((c) => selected.includes(c.id)) && <span className="ms-2 small fw-normal text-muted">(the price is taken from the option you select)</span>}
+            </div>
+            <Row className="g-2">
+              {kids.map((c) => {
+                const on = selected.includes(c.id);
+                return (
+                  <Col xs={12} sm={6} xl={4} key={c.id}>
+                    <label className="cm-opt d-flex align-items-start gap-2 p-2 h-100" style={{ minHeight: 48, border: `2px solid ${on ? "#c8102e" : "#e2e8f0"}`, backgroundColor: on ? "#fff1f2" : "#fff", ...(lockedIds.includes(c.id) ? { opacity: 0.65, cursor: "not-allowed" } : {}) }}>
+                      <input type="checkbox" className="mt-1" name={`list-${list.id}-child-${p.id}`} checked={on} disabled={lockedIds.includes(c.id)} onChange={() => onToggle(list, c)} />
+                      <span className="flex-grow-1"><span className="fw-semibold">{c.name}</span>{c.description && <span className="d-block small text-muted">{c.description}</span>}</span>
+                      {list.hasPrice && <Badge bg={c.price == null ? "secondary" : "success"} className="align-self-center text-nowrap">{money(c.price) || "Price not set"}</Badge>}
+                    </label>
+                  </Col>
+                );
+              })}
+            </Row>
+          </div>
+        );
+      })}
+
+      {/* the selected types, listed below (multiple selection) */}
+      {!single && showChildren && activeParents.length > 0 && (
+        <div className="mt-3 p-3 rounded-3" style={{ background: "#fff", border: "1.5px solid #111" }}>
+          <div className="fw-bold mb-2" style={{ color: "#111" }}><Icon icon="mdi:check-circle-outline" width="18" height="18" /> Selected {list.title}</div>
+          {activeParents.map((p) => {
+            const kids = childrenOf(p).filter((c) => selected.includes(c.id));
+            const row = (key, kid) => (
+              <div key={key} className="d-flex align-items-center gap-2 py-1 border-top">
+                <span className="flex-grow-1"><span className="fw-semibold">{p.name}</span>{kid ? <> <span className="text-muted">&rsaquo;</span> {kid.name}</> : <span className="ms-2 small text-muted">select the type above</span>}</span>
+                {kid && list.hasPrice && <Badge bg={kid.price == null ? "secondary" : "success"}>{money(kid.price) || "Price not set"}</Badge>}
+                {(kid ? lockedIds.includes(kid.id) : parentLocked(p))
+                  ? <Icon icon="mdi:lock-outline" width="16" height="16" className="text-muted" />
+                  : <Button variant="link" size="sm" className="p-0" style={{ color: "#c8102e" }} aria-label={`Remove ${p.name}${kid ? ` ${kid.name}` : ""}`} onClick={() => onToggle(list, kid || p, kid ? {} : { cascade: true })}><Icon icon="mdi:close-circle-outline" width="18" height="18" /></Button>}
+              </div>
+            );
+            return kids.length ? kids.map((k) => row(`${p.id}-${k.id}`, k)) : row(p.id, null);
+          })}
+        </div>
+      )}
+
       {activeParent && (
         <div className="mt-3 p-3 rounded-3" style={{ background: "#f8fafc", border: "1.5px solid #e2e8f0" }}>
           <div className="fw-semibold mb-2" style={{ color: "#111" }}>
@@ -180,9 +238,9 @@ function OptionList({ list, selected, onToggle, onClear, color, showChildren = f
                 <Col xs={12} sm={6} xl={4} key={c.id}>
                   <label
                     className="cm-opt d-flex align-items-start gap-2 p-2 h-100"
-                    style={{ minHeight: 48, border: `2px solid ${on ? "#c8102e" : "#e2e8f0"}`, backgroundColor: on ? "#fff1f2" : "#fff" }}
+                    style={{ minHeight: 48, border: `2px solid ${on ? "#c8102e" : "#e2e8f0"}`, backgroundColor: on ? "#fff1f2" : "#fff", ...(childLocked ? { opacity: 0.65, cursor: "not-allowed" } : {}) }}
                   >
-                    <input type="radio" className="mt-1" name={`list-${list.id}-child`} checked={on} onChange={() => onToggle(list, c)} />
+                    <input type="radio" className="mt-1" name={`list-${list.id}-child`} checked={on} disabled={childLocked} onChange={() => onToggle(list, c)} />
                     <span className="flex-grow-1">
                       <span className="fw-semibold">{c.name}</span>
                       {c.description && <span className="d-block small text-muted">{c.description}</span>}
@@ -215,7 +273,8 @@ function ComplaintForm({ data, onHide, onSaved, startNow, onConfirmingChange }) 
   // Wash only: estimated time to wash, and to dry + vacuum (decimal hours as text)
   const [estWash, setEstWash] = useState(saved?.estWashHours ? String(saved.estWashHours) : "");
   const [estDry, setEstDry] = useState(saved?.estDryHours ? String(saved.estDryHours) : "");
-  const [selected, setSelected] = useState(saved?.selectedOptionIds || []);
+  const lockedIds = job.transferredFrom?.lockedOptionIds || [];   // already selected in the department this job was transferred from
+  const [selected, setSelected] = useState([...new Set([...(saved?.selectedOptionIds || []), ...lockedIds])]);
   const [error, setError] = useState("");
   const [errTarget, setErrTarget] = useState(""); // which field the error is about: "complaint" | "approval" | ""
   const [errTick, setErrTick] = useState(0);
@@ -256,6 +315,37 @@ function ComplaintForm({ data, onHide, onSaved, startNow, onConfirmingChange }) 
     return () => onConfirmingChange?.(false);
   }, [confirming]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // Stage 4 A: cancel the whole job (asks for a reason and whether a cancellation fee is charged)
+  const [cancelling, setCancelling] = useState(false);
+  const [cReason, setCReason] = useState("");
+  const [cFee, setCFee] = useState(null);       // null = not answered yet, false = no fee, true = charge a fee
+  const [cAmount, setCAmount] = useState("");
+  const [cError, setCError] = useState("");
+  const [cancelJob, { isLoading: cancelBusy }] = useCancelJobMutation();
+  const dispatch = useDispatch();
+  const submitCancel = async () => {
+    setCError("");
+    if (cReason.trim().length < 3) return setCError("Type the reason for cancelling the job.");
+    if (cFee === null) return setCError("Choose whether a cancellation fee is charged (Yes / No).");
+    const amt = Number(cAmount);
+    if (cFee && !(amt > 0)) return setCError("Enter the cancellation fee amount.");
+    const ok = await Swal.fire({
+      title: "Cancel this job?",
+      text: `${job.jobNo} will be cancelled${cFee ? ` and a cancellation fee of ${money(amt)} will be invoiced.` : " with no fee."}`,
+      icon: "warning", showCancelButton: true, confirmButtonText: "Yes, cancel the job", cancelButtonText: "Keep the job",
+    });
+    if (!ok.isConfirmed) return;
+    try {
+      await cancelJob({ jobId: job.id, reason: cReason.trim(), inspectionFee: cFee ? amt : 0 }).unwrap();
+      dispatch(apiSlice.util.invalidateTags(["Jobs", "Complaint", "Evidence"]));   // the job lists show it as Cancelled straight away
+      await Swal.fire({ title: "Job cancelled", text: cFee ? `Cancellation fee ${money(amt)} was added to an invoice.` : "No fee was charged.", icon: "success", timer: 1800, showConfirmButton: false });
+      onSaved?.({ jobId: job.id, cancelled: true, stageCompleted: false, started: false });   // nothing opens next: the job is finished
+      onHide();
+    } catch (err) {
+      setCError(err?.data?.message || "Failed to cancel the job.");
+    }
+  };
+
   const [saveComplaint, { isLoading: saving }] = useSaveJobComplaintMutation();
   const [shiftJob, { isLoading: shifting }] = useShiftJobDepartmentMutation();
 
@@ -263,12 +353,28 @@ function ComplaintForm({ data, onHide, onSaved, startNow, onConfirmingChange }) 
   const stageOpen = job.stageNo === 5; // first time: saving completes stage 5
   const busy = saving || shifting;
 
-  const toggle = (list, option) => {
+  const toggle = (list, option, opts = {}) => {
     setError("");
     setSelected((prev) => {
       const listIds = list.options.map((o) => o.id);
-      if (list.selection === "SINGLE") {
+      if (list.selection === "SINGLE" && !isWash) {
         return [...prev.filter((id) => !listIds.includes(id)), option.id];
+      }
+      const group = (o) => (o.groupName || "").trim().toLowerCase();
+      const kids = list.options.filter((c) => group(c) === option.name.trim().toLowerCase());   // child types of this option (Wash: the vehicle types with a price)
+      if (opts.cascade && kids.length > 0) {
+        // several parent types can be selected; each one has its own child (one per parent). Un-ticking a parent also removes its child.
+        const kidIds = kids.map((c) => c.id);
+        const active = prev.includes(option.id) || kidIds.some((id) => prev.includes(id));
+        return active ? prev.filter((id) => id !== option.id && !kidIds.includes(id)) : [...prev, option.id];
+      }
+      if (group(option)) {
+        // a child type (several can be selected under one parent): it stands in for the parent itself; with no child left the parent is selected again
+        const parent = list.options.find((p) => !group(p) && p.name.trim().toLowerCase() === group(option));
+        const sib = list.options.filter((c) => group(c) === group(option)).map((c) => c.id);
+        const has = prev.includes(option.id);
+        const next = has ? prev.filter((id) => id !== option.id) : [...prev.filter((id) => id !== parent?.id), option.id];
+        return parent && !next.some((id) => sib.includes(id)) ? [...next, parent.id] : next;
       }
       return prev.includes(option.id) ? prev.filter((id) => id !== option.id) : [...prev, option.id];
     });
@@ -284,7 +390,7 @@ function ComplaintForm({ data, onHide, onSaved, startNow, onConfirmingChange }) 
   const washFlow = Boolean(config.requiresInitialApproval);
   const hasStartStep = washFlow && !alreadyStarted; // the job still has to be started
 
-  const validate = (needApproval) => {
+  const validate = (needApproval, advance = false) => {
     setError("");
     if (!complaint.trim() && selected.length === 0) {
       fail("Write the complaint or select a type.", "complaint");
@@ -294,19 +400,24 @@ function ComplaintForm({ data, onHide, onSaved, startNow, onConfirmingChange }) 
       fail("Select Initial Customer Approval (Yes / No) to start the job.", "approval");
       return false;
     }
+    // Initial Customer Approval = No: the job must not go to the next stage (every department that asks the question)
+    if (advance && config.requiresInitialApproval && approval === false) {
+      fail("Initial Customer Approval is No. The job cannot go to the next stage until the customer approves. Select Yes when the customer agrees.", "approval");
+      return false;
+    }
     return true;
   };
 
   // Normal departments: save and continue.  Wash: "Save" keeps the job waiting, "Save & Start Job" asks for the confirmation.
   const onSaveClick = () => {
-    if (validate(false)) save(false);
+    if (validate(false, !hasStartStep)) save(false);   // Wash before the start: Save only keeps the complaint (stays on this stage)
   };
   // Wash: save and go on to Bay Allocation (the job is started afterwards)
   const onBayClick = () => {
-    if (validate(false)) save(false, true);
+    if (validate(false, true)) save(false, true);
   };
   const onStartClick = () => {
-    if (validate(true)) setConfirming(true);
+    if (validate(true, true)) setConfirming(true);
   };
 
   const save = async (startConfirmed, completeStage = false) => {
@@ -391,7 +502,9 @@ function ComplaintForm({ data, onHide, onSaved, startNow, onConfirmingChange }) 
       <>
         <style>{`
           .sc-card { background: #fff; border-radius: 20px; overflow: hidden; box-shadow: 0 20px 44px -20px rgba(15,23,42,.45); border: 1px solid #e4e4e7; }
-          .sc-head { background: linear-gradient(135deg,#0a0a0a 0%,#2a0a0e 55%,#c8102e 140%); color: #fff; text-align: center; padding: 26px 20px 22px; }
+          .sc-head { position: relative; background: linear-gradient(135deg,#0a0a0a 0%,#2a0a0e 55%,#c8102e 140%); color: #fff; text-align: center; padding: 26px 20px 22px; }
+          .sc-x { position: absolute; top: 12px; right: 12px; width: 40px; height: 40px; border-radius: 50%; border: 1.5px solid rgba(255,255,255,.4); background: rgba(255,255,255,.14); color: #fff; display: inline-flex; align-items: center; justify-content: center; }
+          .sc-x:hover:not(:disabled) { background: rgba(255,255,255,.28); }
           .sc-ico { width: 68px; height: 68px; border-radius: 50%; margin: 0 auto 10px; display: flex; align-items: center; justify-content: center; background: rgba(255,255,255,.12); border: 2px solid rgba(255,255,255,.35); }
           .sc-pill { display: inline-block; background: #c8102e; color: #fff; font-weight: 800; font-size: .72rem; letter-spacing: .12em; text-transform: uppercase; padding: 3px 12px; border-radius: 999px; }
           .sc-dept { display: inline-flex; align-items: center; gap: 6px; background: rgba(255,255,255,.14); border-radius: 999px; padding: 3px 12px; font-weight: 700; }
@@ -406,13 +519,22 @@ function ComplaintForm({ data, onHide, onSaved, startNow, onConfirmingChange }) 
           .sc-tile-label svg { color: #c8102e; }
           .sc-tile-value { font-size: 1.25rem; font-weight: 800; color: #111; margin-top: 2px; }
           .sc-approve { display: inline-flex; align-items: center; gap: 6px; border-radius: 999px; padding: 4px 14px; font-weight: 800; }
+          .sc-cancel-link { display: block; margin: 0 auto 4px; border: 0; background: transparent; color: #374151; font-weight: 700; text-decoration: underline; padding: 6px 10px; }
+          .sc-cx { border: 1.5px solid #e4e4e7; border-radius: 14px; background: #fafafa; padding: 14px; margin-bottom: 12px; }
+          .sc-yn { display: flex; gap: 8px; margin: 8px 0; }
+          .sc-yn button { flex: 1; min-height: 48px; border-radius: 12px; border: 2px solid #c4c4ca; background: #fff; color: #111; font-weight: 800; }
+          .sc-yn button.on { background: #111; border-color: #111; color: #fff; }
           .sc-foot { padding: 14px 20px 20px; display: flex; gap: 10px; }
-          .sc-foot button { flex: 1; min-height: 52px; border-radius: 14px; font-weight: 800; font-size: 1rem; }
-          @media (max-width: 480px) { .sc-tiles { grid-template-columns: 1fr; } .sc-foot { flex-direction: column-reverse; } }
+          .sc-foot { flex-wrap: wrap; }
+          .sc-foot button { flex: 1 1 150px; white-space: nowrap; padding-left: 14px; padding-right: 14px; min-height: 52px; border-radius: 14px; font-weight: 800; font-size: 1rem; }
+          .sc-foot .sc-close { flex: 0 0 auto; }
+          .sc-foot .btn-success { flex: 2 1 210px; }
+          @media (max-width: 480px) { .sc-tiles { grid-template-columns: 1fr; } .sc-foot { flex-direction: column-reverse; } .sc-foot button, .sc-foot .sc-close, .sc-foot .btn-success { flex: 0 0 auto; width: 100%; } }
         `}</style>
         <Modal.Body className="bg-light d-flex justify-content-center">
           <div className="sc-card w-100">
             <div className="sc-head">
+              <button type="button" className="sc-x" onClick={onHide} disabled={saving} aria-label="Close"><Icon icon="mdi:close" width="22" height="22" /></button>
               <div className="sc-ico"><Icon icon="mdi:play-circle-outline" width="40" height="40" /></div>
               <span className="sc-pill">Stage 4 A</span>
               <h4 className="fw-bold mt-2 mb-2">Are you sure about initial starting?</h4>
@@ -460,21 +582,56 @@ function ComplaintForm({ data, onHide, onSaved, startNow, onConfirmingChange }) 
 
               {approval === false && (
                 <Alert variant="warning" className="py-2 small">
-                  Initial Customer Approval is <strong>No</strong>. Make sure the customer agrees before the job starts.
+                  Initial Customer Approval is <strong>No</strong>. The job cannot go to the next stage until the customer approves. You can still save the complaint.
                 </Alert>
               )}
               {error && <Alert ref={alertRef} variant="danger" className="py-2">{error}</Alert>}
+
+              {cancelling && (
+                <div className="sc-cx">
+                  <div className="fw-bold mb-2" style={{ color: "#111" }}><Icon icon="mdi:cancel" width="20" height="20" /> Cancel this job</div>
+                  <Form.Label className="small fw-semibold mb-1">Reason for cancelling <span className="text-danger">*</span></Form.Label>
+                  <FormControl as="textarea" rows={2} value={cReason} maxLength={500} onChange={(e) => setCReason(e.target.value)} placeholder="Why is the job cancelled?" />
+                  <div className="small fw-semibold mt-3">Is a cancellation fee charged? <span className="text-danger">*</span></div>
+                  <div className="sc-yn" role="radiogroup" aria-label="Cancellation fee">
+                    <button type="button" role="radio" aria-checked={cFee === false} className={cFee === false ? "on" : ""} onClick={() => { setCFee(false); setCError(""); }}>No fee</button>
+                    <button type="button" role="radio" aria-checked={cFee === true} className={cFee === true ? "on" : ""} onClick={() => { setCFee(true); setCError(""); }}>Yes, charge a fee</button>
+                  </div>
+                  {cFee === true && (
+                    <>
+                      <Form.Label className="small fw-semibold mb-1">Cancellation fee (Rs.)</Form.Label>
+                      <FormControl type="number" inputMode="decimal" min="0" step="any" value={cAmount} onChange={(e) => setCAmount(e.target.value)} placeholder="0.00" />
+                      <div className="small text-muted mt-1">An invoice that holds only this fee is created for the customer.</div>
+                    </>
+                  )}
+                  {cError && <Alert variant="danger" className="py-2 small mt-3 mb-0">{cError}</Alert>}
+                  <div className="d-flex flex-wrap gap-2 mt-3">
+                    <Button variant="outline-secondary" onClick={() => { setCancelling(false); setCError(""); }} disabled={cancelBusy}>Keep the job</Button>
+                    <Button variant="dark" className="flex-grow-1" onClick={submitCancel} disabled={cancelBusy}>
+                      {cancelBusy ? "Cancelling..." : "Confirm cancellation"}
+                    </Button>
+                  </div>
+                </div>
+              )}
+              {!cancelling && (
+                <button type="button" className="sc-cancel-link" onClick={() => setCancelling(true)} disabled={saving}>Cancel this job</button>
+              )}
             </div>
 
-            <div className="sc-foot">
-              <Button variant="outline-secondary" onClick={() => setConfirming(false)} disabled={saving}>
-                <Icon icon="mdi:arrow-left" width="20" height="20" /> No, go back
-              </Button>
-              <Button variant="success" onClick={() => save(true)} disabled={saving}>
-                <Icon icon="mdi:check-circle-outline" width="22" height="22" />{" "}
-                {saving ? "Starting..." : "Yes, start the job"}
-              </Button>
-            </div>
+            {!cancelling && (   /* while cancelling, the start buttons are hidden so the job cannot be started by mistake */
+              <div className="sc-foot">
+                <Button variant="outline-secondary" className="sc-close" onClick={onHide} disabled={saving}>
+                  <Icon icon="mdi:close" width="20" height="20" /> Close
+                </Button>
+                <Button variant="outline-secondary" onClick={() => setConfirming(false)} disabled={saving}>
+                  <Icon icon="mdi:arrow-left" width="20" height="20" /> No, go back
+                </Button>
+                <Button variant="success" onClick={() => save(true)} disabled={saving}>
+                  <Icon icon="mdi:check-circle-outline" width="22" height="22" />{" "}
+                  {saving ? "Starting..." : "Yes, start the job"}
+                </Button>
+              </div>
+            )}
           </div>
         </Modal.Body>
       </>
@@ -498,6 +655,16 @@ function ComplaintForm({ data, onHide, onSaved, startNow, onConfirmingChange }) 
             </small>
           )}
         </div>
+
+        {/* a job created by "Transfer to other departments": the remark written at the transfer */}
+        {job.transferredFrom?.remark && (
+          <div className="border rounded p-2 px-3 mb-3 small" style={{ background: "#f1f5f9", borderLeft: "4px solid #111" }}>
+            <div className="fw-semibold" style={{ color: "#111" }}>
+              <Icon icon="mdi:swap-horizontal-bold" width="16" height="16" /> Transferred from {job.transferredFrom.departmentName} · {job.transferredFrom.jobNo}
+            </div>
+            <div className="text-muted" style={{ whiteSpace: "pre-wrap" }}>{job.transferredFrom.remark}</div>
+          </div>
+        )}
 
         {error && <Alert ref={alertRef} variant="danger" className="py-2" dismissible onClose={() => setError("")}>{error}</Alert>}
 
@@ -573,6 +740,7 @@ function ComplaintForm({ data, onHide, onSaved, startNow, onConfirmingChange }) 
               list={list}
               selected={selected}
               color={ui.color}
+              lockedIds={lockedIds}
               onToggle={toggle}
               onClear={() => clearList(list)}
             />
@@ -619,7 +787,7 @@ function ComplaintForm({ data, onHide, onSaved, startNow, onConfirmingChange }) 
 
         {/* Initial approval (Wash only). The "Issued Vehicle Pass" switch has been removed for every department. */}
         {config.requiresInitialApproval && (
-          <div ref={approvalRef} className={`bg-white border rounded p-3 ${errTarget === "approval" && error && approval === null ? "ap-missing" : ""}`}>
+          <div ref={approvalRef} className={`bg-white border rounded p-3 ${errTarget === "approval" && error ? "ap-missing" : ""}`}>
             <style>{`
               .ap-missing { border-color: #dc2626 !important; box-shadow: 0 0 0 3px rgba(220,38,38,.18); animation: ap-shake .35s; }
               @keyframes ap-shake { 0%,100% { transform: translateX(0); } 25% { transform: translateX(-6px); } 75% { transform: translateX(6px); } }

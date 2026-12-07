@@ -15,6 +15,9 @@ import { useCreateAppointmentsMutation } from "./appointmentApi";   // <- place 
 
 const phoneRegex = /^\d{10,11}$/;
 const currentYear = new Date().getFullYear();
+// local date / time (not UTC), used to stop appointments in the past
+const localToday = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
+const localNowHm = () => { const d = new Date(); return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`; };
 
 // Treat an empty number field as undefined so it does not raise a type error
 const optionalNumber = () =>
@@ -33,8 +36,13 @@ const vehicleSchema = yup.object({
   vehicleType: yup.string().trim().max(30),
   isAppointment: yup.boolean(),
   // date and time are required once "This vehicle comes with an appointment" is on
-  appointmentDate: yup.string().test("appt-date", "Select the appointment date", function (v) { return !this.parent.isAppointment || !!String(v || "").trim(); }),
-  appointmentTime: yup.string().test("appt-time", "Select the appointment time", function (v) { return !this.parent.isAppointment || !!String(v || "").trim(); }),
+  appointmentDate: yup.string()
+    .test("appt-date", "Select the appointment date", function (v) { return !this.parent.isAppointment || !!String(v || "").trim(); })
+    .test("appt-date-past", "The appointment date cannot be in the past", function (v) { return !this.parent.isAppointment || !v || String(v) >= localToday(); }),
+  appointmentTime: yup.string()
+    .test("appt-time", "Select the appointment time", function (v) { return !this.parent.isAppointment || !!String(v || "").trim(); })
+    .test("appt-time-past", "That time has already passed today. Choose a later time", function (v) { const p = this.parent; return !p.isAppointment || !v || p.appointmentDate !== localToday() || String(v) > localNowHm(); })
+    .test("appt-time-hours", "We are open 8:00 AM to 6:00 PM. Choose a time in that range", function (v) { return !this.parent.isAppointment || !v || (String(v) >= "08:00" && String(v) <= "18:00"); }),
   appointmentDepartmentId: yup.mixed(),
   salesOfficer: yup.string().trim().max(100, "Sales officer is too long"),
   chassisNo: yup.string().trim(),

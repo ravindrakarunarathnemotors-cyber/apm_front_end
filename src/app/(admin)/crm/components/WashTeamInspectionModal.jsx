@@ -262,13 +262,12 @@ function TeamForm({ data, onHide, onSaved, reload }) {
       if (!all) return fail("Tick every item of the checklist to complete the inspection.");
       if (transferred === false) return fail("The vehicle was not transferred. Start the rewash, or change the answer to Yes.");
       if (transferred !== true) return fail("Select Yes or No for “Transferred to Vacuum and Drying Area”.");
-      if (!headChecked) return fail("Switch on “Team Head Inspection”.");
       if (!signName.trim()) return fail("Select the Team Leader.");
       if (!signature && !saved?.signatureImage) return fail("The Team Leader must draw the signature.");
     }
     try {
       const res = await save({
-        jobId: job.id, checkedItemIds: checked.filter((id) => validIds.has(id)), transferred, teamHeadChecked: headChecked,
+        jobId: job.id, checkedItemIds: checked.filter((id) => validIds.has(id)), transferred, teamHeadChecked: all,   // the separate Team Head switch was removed: ticking every item counts as the head inspection
         signedByName: signName, signatureImage: complete && signature ? signature : undefined, complete,
       }).unwrap();
       await Swal.fire({
@@ -309,6 +308,11 @@ function TeamForm({ data, onHide, onSaved, reload }) {
         .jc-row { display: flex; align-items: center; gap: 12px; width: 100%; text-align: left; min-height: 52px; padding: 8px 14px; margin-bottom: 8px; border: 2px solid #e3e3e6; border-radius: 12px; background: #fff; transition: all .12s; }
         .jc-row:hover:not(:disabled) { border-color: #111; }
         .jc-row.on { border-color: #16a34a; background: #f0fdf4; }
+        .jc-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 8px; }
+        .jc-grid .jc-row { min-height: 40px; padding: 5px 10px; margin-bottom: 0; gap: 10px; border-width: 1.5px; }
+        .jc-grid .jc-label { font-size: .9rem; line-height: 1.25; }
+        .jc-grid .jc-box { width: 22px; height: 22px; border-radius: 6px; }
+        @media (max-width: 480px) { .jc-grid { grid-template-columns: 1fr; } }
         .jc-box { width: 26px; height: 26px; border-radius: 8px; border: 2px solid #9ca3af; display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; color: #fff; }
         .jc-row.on .jc-box { background: #16a34a; border-color: #16a34a; }
         .jc-label { font-weight: 600; color: #111; flex: 1; }
@@ -358,15 +362,17 @@ function TeamForm({ data, onHide, onSaved, reload }) {
           {groupItems(items).map((g) => (
             <div key={g.name || "_"}>
               {g.name && <div className="jc-group">{g.name}</div>}
-              {g.items.map((i) => {
-                const on = checked.includes(i.id);
-                return (
-                  <button key={i.id} type="button" className={`jc-row ${on ? "on" : ""}`} disabled={readOnly} onClick={() => toggle(i.id)} aria-pressed={on}>
-                    <span className="jc-box">{on && <Icon icon="mdi:check-bold" width="18" height="18" />}</span>
-                    <span className="jc-label">{i.name}</span>
-                  </button>
-                );
-              })}
+              <div className="jc-grid">
+                {g.items.map((i) => {
+                  const on = checked.includes(i.id);
+                  return (
+                    <button key={i.id} type="button" className={`jc-row ${on ? "on" : ""}`} disabled={readOnly} onClick={() => toggle(i.id)} aria-pressed={on}>
+                      <span className="jc-box">{on && <Icon icon="mdi:check-bold" width="16" height="16" />}</span>
+                      <span className="jc-label">{i.name}</span>
+                    </button>
+                  );
+                })}
+              </div>
             </div>
           ))}
         </div>
@@ -396,13 +402,6 @@ function TeamForm({ data, onHide, onSaved, reload }) {
 
         {/* Team head inspection + signature */}
         <div className="jc-card">
-          <div className={`jc-full mb-3 ${headChecked ? "on" : ""}`}>
-            <div>
-              <div className="fw-bold">Team Head Inspection</div>
-              <div className="small text-muted">{all ? "The team head has inspected the vehicle." : "Tick every item first."}</div>
-            </div>
-            <Form.Check type="switch" id="tc-head" className="fs-4 mb-0" disabled={readOnly || !all} checked={headChecked} onChange={(e) => { setError(""); setHeadChecked(e.target.checked); }} aria-label="Team Head Inspection" />
-          </div>
           <div className="jc-title mb-2"><Icon icon="mdi:draw-pen" width="20" height="20" /> Signature of Team Leader</div>
           <div className="mb-2"><EmployeePicker value={signName} onChange={(v) => { setSignName(v); setError(""); }} employees={people} disabled={readOnly} /></div>
           {signedAlready && saved?.signatureImage && !signature && (

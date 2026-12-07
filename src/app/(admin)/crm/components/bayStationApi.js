@@ -9,6 +9,9 @@ const bayStationApi = apiSlice.injectEndpoints({
       query: () => `/bay_station/bay-station/my-bay`,
       keepUnusedDataFor: 0,                      // never reuse the answer of a previous login
     }),
+    getJobBayStatus: builder.query({             // ids: "1,2,3" -> { [jobId]: { bayName, state: WAITING | WORKING | HOLD, since, holdReason } }
+      query: (ids) => `/bay_station/bay-station/job-status?ids=${ids}`,
+    }),
     getBayStationBays: builder.query({
       query: () => `/bay_station/bay-station/bays`,
     }),
@@ -47,4 +50,4 @@ const bayStationApi = apiSlice.injectEndpoints({
   }),
 });
 
-export const { useGetMyBayQuery, useLazyGetMyBayQuery, useMarkRepairDoneMutation, useMarkPartUsedMutation, useRemindStoresMutation, useHoldBayJobMutation, useResumeBayJobMutation, useGetBayStationBaysQuery, useGetBayStationQuery, useStartBayJobMutation, useFinishBayJobMutation } = bayStationApi;
+export const { useGetJobBayStatusQuery, useGetMyBayQuery, useLazyGetMyBayQuery, useMarkRepairDoneMutation, useMarkPartUsedMutation, useRemindStoresMutation, useHoldBayJobMutation, useResumeBayJobMutation, useGetBayStationBaysQuery, useGetBayStationQuery, useStartBayJobMutation, useFinishBayJobMutation } = bayStationApi;
