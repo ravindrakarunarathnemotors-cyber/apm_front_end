@@ -143,6 +143,9 @@ export default function EditCustomerModal({ customerId, tab = "customer", groups
                 <Field label="NIC / Passport" icon="mdi:card-account-details-outline">
                   <FormControl autoComplete="off" value={form.nic} onChange={set("nic")} />
                 </Field>
+                <Field md="12" label="Address" icon="mdi:map-marker-outline">
+                  <FormControl as="textarea" rows={2} maxLength={250} autoComplete="off" value={form.address ?? ""} onChange={set("address")} placeholder="House no, street, town (printed on the tax invoice)" />
+                </Field>
                 <Field label="Company" icon="mdi:domain">
                   <FormControl autoComplete="off" value={form.companyName} onChange={set("companyName")} />
                 </Field>

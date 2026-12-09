@@ -151,6 +151,8 @@ const INV_LABEL = {
   vatDefaultOn: "VAT on new invoices", vatPercent: "VAT %", vatRegNo: "VAT reg. no", prefix: "Invoice prefix", digits: "Number length", nextNumber: "Next invoice number",
   methods: "Payment methods", maxDiscountPercent: "Max discount %", showBank: "Show bank details", bankName: "Bank", bankAccountName: "Account name", bankAccountNo: "Account no",
   bankBranch: "Branch", footerNote: "Footer note", terms: "Invoice terms",
+  taxPattern: "Tax invoice format", taxDigits: "Tax invoice number length", nextTaxNumber: "Next tax invoice number",
+  supplierTin: "Supplier TIN", supplierName: "Supplier name", supplierAddress: "Supplier address", supplierReg: "Supplier business reg.", supplierTel: "Supplier tele no",
 };
 const logVal = (v) => (Array.isArray(v) ? `${v.length} item${v.length === 1 ? "" : "s"}` : typeof v === "boolean" ? (v ? "On" : "Off") : shortVal(v));
 
@@ -509,17 +511,32 @@ function TaxInvoice() {
   if (isLoading || !f) return isError ? <Alert variant="danger">Could not load the invoice settings.</Alert> : <div className="text-center py-5"><Spinner /></div>;
   const digits = Math.min(10, Math.max(3, Number(f.digits) || 5));
   const sample = `${f.prefix || ""}${String(f.nextNumber ?? 1).padStart(digits, "0")}`;
+  const taxDigits = Math.min(8, Math.max(3, Number(f.taxDigits) || 4));
+  const now = new Date(), MONS = ["JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"];
+  const taxSample = `${String(f.taxPattern ?? "").replace(/\{(YYYY|YY|MON|MM)\}/g, (_, t) => ({ YYYY: String(now.getFullYear()), YY: String(now.getFullYear()).slice(-2), MON: MONS[now.getMonth()], MM: String(now.getMonth() + 1).padStart(2, "0") }[t]))}${String(f.nextTaxNumber ?? 1).padStart(taxDigits, "0")}`;
   return (
     <div className="row g-3">
       <div className="col-12 col-xl-7">
         <Card className="st-card mb-3"><Card.Body>
           <div className="st-title"><Icon icon="mdi:percent-outline" width="20" height="20" /> Tax (VAT)</div>
-          <Form.Check type="switch" id="st-vat-on" className="mb-3" label="Add VAT to new invoices by default (invoice)" checked={!!f.vatDefaultOn} onChange={(e) => put("vatDefaultOn", e.target.checked)} />
+          <Form.Check type="switch" id="st-vat-on" className="mb-3" label="Add VAT to new invoices by default (tax invoice)" checked={!!f.vatDefaultOn} onChange={(e) => put("vatDefaultOn", e.target.checked)} />
           <div className="row g-3">
             <div className="col-12 col-md-4"><Form.Label className="fw-semibold">VAT %</Form.Label><Form.Control type="number" min="0" max="100" step="0.01" value={f.vatPercent} onChange={set("vatPercent")} /></div>
             <div className="col-12 col-md-8"><Form.Label className="fw-semibold">VAT registration no</Form.Label><Form.Control value={f.vatRegNo} onChange={set("vatRegNo")} maxLength={60} /></div>
           </div>
           <div className="small text-muted mt-2">A new VAT % is used for invoices created from now on. Existing invoices keep their own %. The VAT switch and % can still be changed on each invoice.</div>
+        </Card.Body></Card>
+
+        <Card className="st-card mb-3"><Card.Body>
+          <div className="st-title"><Icon icon="mdi:domain" width="20" height="20" /> Supplier details (tax invoice)</div>
+          <div className="row g-3">
+            <div className="col-12 col-md-4"><Form.Label className="fw-semibold">Supplier&apos;s TIN</Form.Label><Form.Control value={f.supplierTin ?? ""} onChange={set("supplierTin")} maxLength={40} /></div>
+            <div className="col-12 col-md-8"><Form.Label className="fw-semibold">Supplier&apos;s name</Form.Label><Form.Control value={f.supplierName ?? ""} onChange={set("supplierName")} maxLength={120} /></div>
+            <div className="col-12"><Form.Label className="fw-semibold">Address</Form.Label><Form.Control value={f.supplierAddress ?? ""} onChange={set("supplierAddress")} maxLength={200} /></div>
+            <div className="col-12 col-md-6"><Form.Label className="fw-semibold">Business reg.</Form.Label><Form.Control value={f.supplierReg ?? ""} onChange={set("supplierReg")} maxLength={40} /></div>
+            <div className="col-12 col-md-6"><Form.Label className="fw-semibold">Tele no</Form.Label><Form.Control value={f.supplierTel ?? ""} onChange={set("supplierTel")} maxLength={40} /></div>
+          </div>
+          <div className="small text-muted mt-2">These are printed in the Supplier box of every tax invoice (Print, PDF and the customer link). A blank field uses the built-in default.</div>
         </Card.Body></Card>
 
         <Card className="st-card mb-3"><Card.Body>
@@ -530,6 +547,14 @@ function TaxInvoice() {
             <div className="col-12 col-md-6"><Form.Label className="fw-semibold">Next number</Form.Label><Form.Control type="number" min={base.nextNumber || 1} value={f.nextNumber ?? ""} onChange={set("nextNumber")} /></div>
           </div>
           <div className="small text-muted mt-2">The next invoice will be <b>{sample}</b>. The next number can only be raised, never lowered.</div>
+          <hr />
+          <div className="fw-semibold mb-2">Tax invoice number</div>
+          <div className="row g-3">
+            <div className="col-12 col-md-6"><Form.Label className="fw-semibold">Format</Form.Label><Form.Control value={f.taxPattern ?? ""} onChange={set("taxPattern")} maxLength={30} placeholder="{YY}{MON}_ASPT_" /></div>
+            <div className="col-6 col-md-3"><Form.Label className="fw-semibold">Number length</Form.Label><Form.Control type="number" min="3" max="8" value={f.taxDigits ?? 4} onChange={set("taxDigits")} /></div>
+            <div className="col-6 col-md-3"><Form.Label className="fw-semibold">Next number</Form.Label><Form.Control type="number" min={base.nextTaxNumber || 1} value={f.nextTaxNumber ?? ""} onChange={set("nextTaxNumber")} /></div>
+          </div>
+          <div className="small text-muted mt-2">The next tax invoice will be <b>{taxSample}</b>. In the format, <b>{"{YY}"}</b> = year (26), <b>{"{YYYY}"}</b> = 2026, <b>{"{MON}"}</b> = DEC, <b>{"{MM}"}</b> = 12 (the month of the invoice); any other text (letters, numbers, - / _) is kept as it is. The running number is continuous and never resets. The next number can only be raised.</div>
         </Card.Body></Card>
 
         <Card className="st-card mb-3"><Card.Body>

@@ -12,9 +12,11 @@ import {
   useSendApprovalLogisticsMutation,
   useSendApprovalSmsMutation,
   useSendClientPartsSmsMutation,
+  useBackToJobInspectionMutation,
 } from "./customerApprovalApi";
 import { useRemindCustomerClientPartsMutation, useRemindInventoryClientPartsMutation } from "./clientPartsRemindApi";
 import { printHtml, savePdf } from "./estimatePdf";
+import { LH_CSS, onLetterhead } from "./letterheadAssets";
 import { DEFAULT_COMPANY, termsHtml, useGetCompanyProfileQuery, useGetTermsQuery } from "./settingsApi";
 
 // Customer Approval (the stage after "Spare Part Review & Order").
@@ -165,6 +167,7 @@ export default function CustomerApprovalModal({ jobId, onHide, onSaved }) {
   const { data, isLoading, isError, error: loadError, refetch, isFetching } = useGetCustomerApprovalQuery(jobId, { skip: !jobId, refetchOnMountOrArgChange: true });
   const [save, { isLoading: saving }] = useSaveCustomerApprovalMutation();
   const [complete, { isLoading: completing }] = useCompleteCustomerApprovalMutation();
+  const [backToInspection, { isLoading: goingBack }] = useBackToJobInspectionMutation();
   const [markSent] = useMarkClientListSentMutation();
   const [sendLogistics, { isLoading: sendingLogi }] = useSendApprovalLogisticsMutation();
   const [sendSmsApi] = useSendApprovalSmsMutation();
@@ -326,6 +329,22 @@ export default function CustomerApprovalModal({ jobId, onHide, onSaved }) {
     } catch (ex) { problem(ex?.data?.message || "Could not complete the stage.", "decision"); }
   };
 
+  // Back to the Vehicle Job Inspection (only while the customer has not approved and the estimate has not been sent)
+  const goBack = async () => {
+    const ok = await Swal.fire({
+      title: "Go back to the Vehicle Job Inspection?",
+      text: "You can edit the repair items and spare parts again. The head mechanic's signature is cleared, so the inspection has to be signed again.",
+      icon: "question", showCancelButton: true, confirmButtonText: "Go back", cancelButtonText: "Stay here",
+    });
+    if (!ok.isConfirmed) return;
+    try {
+      await backToInspection(jobId).unwrap();
+      await Swal.fire({ title: "Back in the Vehicle Job Inspection", icon: "success", timer: 1300, showConfirmButton: false });
+      onSaved?.({ jobId, stageCompleted: false, wentBack: true });
+      onHide();
+    } catch (ex) { Swal.fire({ title: "Could not go back", text: ex?.data?.message || "Please try again.", icon: "error" }); }
+  };
+
   const tryClose = async () => {
     if (!dirty && !manualDraft.description.trim() && !scopeDraft.trim()) return onHide();
     const r = await Swal.fire({ title: "Save your changes?", text: "You have changes that are not saved yet.", icon: "warning", showCancelButton: true, showDenyButton: true, confirmButtonText: "Save & close", denyButtonText: "Close without saving", cancelButtonText: "Stay" });
@@ -407,11 +426,10 @@ export default function CustomerApprovalModal({ jobId, onHide, onSaved }) {
     const today = new Date().toLocaleDateString(undefined, { day: "2-digit", month: "short", year: "numeric" });
     const R = 'style="text-align:right"';
     const qty = chosen.reduce((t, p) => t + (Number(p.qty) || 0), 0);
-    const html = `<!doctype html><html><head><meta charset="utf-8"><title>Spare parts report ${esc(job.jobNo)}</title><style>${DOC_CSS}</style><style>${pageCss(`Spare parts · ${job.jobNo}${job.regNo ? ` · ${job.regNo}` : ""}`)}</style></head><body><div class="page">
+    const html = `<!doctype html><html><head><meta charset="utf-8"><title>Spare parts report ${esc(job.jobNo)}</title><style>${DOC_CSS}${LH_CSS}</style></head><body>${onLetterhead(`
 <div class="top">
-  <div style="display:flex;align-items:center;gap:12px"><img src="${logo}" alt="" onerror="this.style.display='none'"/><div class="brandname" style="min-width:0">${esc(company.name)}</div></div>
-  <div class="doc"><div class="t">Spare parts report</div><div class="s">Parts provided by the customer</div></div>
-</div><div class="gold"></div>
+  <div class="doc" style="text-align:left"><div class="t">Spare parts report</div><div class="s">Parts provided by the customer</div></div>
+</div>
 <dl class="meta">
   <div><dt>Job</dt><dd>${esc(job.jobNo)}</dd></div>
   <div><dt>Customer</dt><dd>${esc(job.customerName)}</dd></div>
@@ -425,10 +443,9 @@ export default function CustomerApprovalModal({ jobId, onHide, onSaved }) {
 <div class="end">
 <div class="sign"><div>Prepared by</div><div>Customer</div></div>
 <div class="foot">${esc(company.name)} · Thank you for choosing us</div>
-</div>
-</div></body></html>`;
+</div>`)}</body></html>`;
     setPartsBusy(true);
-    try { await savePdf(html, `Spare-parts-${job.jobNo}`); } finally { setPartsBusy(false); }
+    try { await savePdf(html, `Spare-parts-${job.jobNo}`, { letterhead: true }); } finally { setPartsBusy(false); }
   };
 
   // ---- Logistic & Stock ----
@@ -442,7 +459,7 @@ export default function CustomerApprovalModal({ jobId, onHide, onSaved }) {
   };
 
   // ---- The estimate document (shared by Download PDF and Print) ----
-  const buildEstimateHtml = (full = false) => {
+  const buildEstimateHtml = (full = false, lite = false) => {
     const F = full ? fullOf(form) : form;
     const C = full ? calcFull : calc;
     const logo = company.logoUrl || `${window.location.origin}/images/mainlogo.jpeg`;
@@ -476,12 +493,11 @@ export default function CustomerApprovalModal({ jobId, onHide, onSaved }) {
       ["Vehicle no", job.regNo], ["Mileage", job.mileageKm ? `${Number(job.mileageKm).toLocaleString()} km` : ""],   // the estimate shows only the vehicle number and the mileage
     ].filter(([, v]) => v !== null && v !== undefined && String(v).trim() !== "")
       .map(([k, v]) => `<span>${k}</span><b>${esc(String(v))}</b>`).join("");
-    const html = `<!doctype html><html><head><meta charset="utf-8"><title>Estimate ${esc(job.jobNo)}</title><style>${DOC_CSS}</style><style>${pageCss(`Estimate ${job.jobNo}${job.regNo ? ` · ${job.regNo}` : ""}`)}</style></head><body><div class="page">
+    const html = `<!doctype html><html><head><meta charset="utf-8"><title>Estimate ${esc(job.jobNo)}</title><style>${DOC_CSS}${LH_CSS}</style></head><body>${onLetterhead(`
 <div class="top">
-  <div style="display:flex;align-items:center;gap:12px"><img src="${logo}" alt="" onerror="this.style.display='none'"/><div style="min-width:0"><div class="brandname">${esc(company.name)}</div>${coLines ? `<div class="co">${coLines}</div>` : ""}</div></div>
-  <div class="doc"><div class="t">Estimate</div><div class="s">Repair estimation</div>
-    <div class="dm"><span>Estimate no</span><b>${esc(job.jobNo)}</b><span>Date</span><b>${today}</b>${job.departmentName ? `<span>Department</span><b>${esc(job.departmentName)}</b>` : ""}</div></div>
-</div><div class="gold"></div>
+  <div class="doc" style="text-align:left"><div class="t">Estimate</div><div class="s">Repair estimation</div></div>
+  <div class="doc"><div class="dm"><span>Estimate no</span><b>${esc(job.jobNo)}</b><span>Date</span><b>${today}</b>${job.departmentName ? `<span>Department</span><b>${esc(job.departmentName)}</b>` : ""}</div></div>
+</div>
 <div class="parties">
   <div class="box"><h3>Customer</h3><div class="b"><b style="font-size:13px">${esc(job.customerName)}</b>${job.customerAddress ? `<br/>${esc(job.customerAddress).replace(/\n/g, "<br/>")}` : ""}${job.contactNumber ? `<br/>Tel: ${esc(job.contactNumber)}` : ""}${job.customerEmail ? `<br/>${esc(job.customerEmail)}` : ""}</div></div>
   <div class="box"><h3>Vehicle</h3><div class="b"><div class="vg">${vehRows}</div></div></div>
@@ -497,13 +513,11 @@ ${termsHtml(termsData?.terms?.estimate)}
 <div class="end">
 <div class="sign"><div>Prepared by</div><div>Customer approval</div></div>
 <div class="foot">${esc(company.name)} · Thank you for choosing us</div>
-</div>
-</div>
-</body></html>`;
+</div>`, lite)}</body></html>`;
     return html;
   };
   // Download = saves a PDF straight away;  Print = opens the print window
-  const downloadEstimate = async (full = false) => { setPdfBusy(true); try { await savePdf(buildEstimateHtml(full), `Estimate-${job.jobNo}`); } finally { setPdfBusy(false); } };
+  const downloadEstimate = async (full = false) => { setPdfBusy(true); try { await savePdf(buildEstimateHtml(full), `Estimate-${job.jobNo}`, { letterhead: true }); } finally { setPdfBusy(false); } };
   const printEstimate = (full = false) => printHtml(buildEstimateHtml(full));
   // Asks which mobile number the SMS goes to (the customer's number is filled in; it can be changed). Returns the number, or null when cancelled.
   const askPhone = async (title) => {
@@ -527,7 +541,8 @@ ${termsHtml(termsData?.terms?.estimate)}
     if (phone === null) return;
     setSmsBusy(true);
     try {
-      const r = await sendSmsApi({ jobId, phone, html: buildEstimateHtml(full), full: full || undefined, includeSpareParts: full ? sendSel.parts : form.includeSpareParts, includeQuotes: full ? sendSel.quotes : undefined, includeLabour: full ? sendSel.labour : form.includeLabour, time: (full && !sendSel.time) ? undefined : (fmtTime(form.estHours, form.estDays) || undefined) }).unwrap();
+      // the estimate document goes with the request: the server keeps it behind the link in the SMS (the /estimate/<token> page)
+      const r = await sendSmsApi({ jobId, phone, html: buildEstimateHtml(full, true), full: full || undefined, includeSpareParts: full ? sendSel.parts : form.includeSpareParts, includeQuotes: full ? sendSel.quotes : undefined, includeLabour: full ? sendSel.labour : form.includeLabour, time: (full && !sendSel.time) ? undefined : (fmtTime(form.estHours, form.estDays) || undefined) }).unwrap();
       if (r.sms?.sent) {
         set({ sentVia: ["SMS"] });
         Swal.fire({ title: "SMS sent", text: r.sms.to ? `Sent to ${r.sms.to}` : "The customer got the estimate.", icon: "success", timer: 1800, showConfirmButton: false });
@@ -1029,6 +1044,11 @@ ${termsHtml(termsData?.terms?.estimate)}
           <span className="small text-muted">
             {autoState === "saving" ? "Saving…" : autoState === "pending" ? "Unsaved changes…" : autoState === "failed" ? <span className="text-danger">Auto-save failed - use Save</span> : <span className="text-success"><Icon icon="mdi:check" width="16" height="16" /> All changes saved</span>}
           </span>
+        )}
+        {data?.canGoBack && !readOnly && (
+          <Button variant="outline-secondary" disabled={goingBack || completing} onClick={goBack}>
+            {goingBack ? <Spinner size="sm" /> : <Icon icon="mdi:arrow-left" width="18" height="18" />} Back to Vehicle Job Inspection
+          </Button>
         )}
         <Button variant="light" onClick={tryClose} style={{ border: "1.5px solid #c4c4ca", color: "#111", fontWeight: 600 }}>Close</Button>
         {data && !readOnly && form && (

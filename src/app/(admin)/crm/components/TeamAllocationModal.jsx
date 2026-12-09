@@ -178,6 +178,7 @@ export default function TeamAllocationModal({ jobId, onHide, onSaved }) {
       .ta-modal .modal-content { border: 0; border-radius: 18px; overflow: hidden; box-shadow: 0 24px 60px -18px rgba(0,0,0,.6); }
       .ta-modal .ta-head { background: linear-gradient(135deg,#0a0a0a 0%,#7a0a14 55%,#c8102e 100%); color: #fff; border: 0; padding: 16px 22px; }
       .ta-modal .modal-body { background: #f6f6f7; padding: 18px 22px; }
+      .ta-modal .modal-body > * { max-width: 1000px; margin-left: auto; margin-right: auto; }   /* full screen on a tablet: the form stays a comfortable width */
       .ta-modal .modal-body .bg-white.border.rounded-3.p-3 { border-radius: 14px !important; border: 1px solid #e3e3e6 !important; border-left: 5px solid #c8102e !important; box-shadow: 0 4px 14px -10px rgba(15,23,42,.45); }
       .ta-modal .form-select, .ta-modal .form-control { min-height: 48px; border-radius: 12px; border: 1.5px solid #c4c4ca; }
       .ta-modal .form-select:focus, .ta-modal .form-control:focus { border-color: #c8102e; box-shadow: 0 0 0 4px rgba(200,16,46,.15); }
@@ -195,7 +196,7 @@ export default function TeamAllocationModal({ jobId, onHide, onSaved }) {
       .ta-modal .ta-jobno { display: inline-block; background: #111; color: #fff; border-radius: 8px; padding: 3px 10px; font-weight: 700; font-size: .85rem; box-shadow: inset 3px 0 0 #c8102e; }
       .ta-modal .ta-plate { display: inline-flex; background: #facc15; color: #111; border: 1.5px solid #111; border-radius: 6px; padding: 1px 9px; font-weight: 800; font-size: .82rem; letter-spacing: .05em; }
     `}</style>
-    <Modal show onHide={saving ? undefined : close} centered scrollable fullscreen="md-down" backdrop="static" enforceFocus={!managing} dialogClassName="ta-modal">
+    <Modal show onHide={saving ? undefined : close} centered scrollable fullscreen="xl-down" backdrop="static" enforceFocus={!managing} dialogClassName="ta-modal">
       <Modal.Header closeButton={!saving} closeVariant="white" className="ta-head">
         <Modal.Title className="fs-5 d-flex align-items-center gap-2 text-white">
           <Icon icon="mdi:account-group-outline" width="28" height="28" />

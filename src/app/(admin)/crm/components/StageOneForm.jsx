@@ -41,6 +41,7 @@ const PERSONAL_KEYS = [
   "contactNumber",
   "altContactNumber",
   "email",
+  "address",
   "profession",
   "birthDate",
   "sourceId",
@@ -389,6 +390,9 @@ export default function StageOneForm({
               </Field>
               <Field label="Email Address" icon="mdi:email-outline" error={errors.email?.message}>
                 <FormControl type="email" {...register("email")} placeholder="name@example.com" />
+              </Field>
+              <Field md="12" label="Address" icon="mdi:map-marker-outline" error={errors.address?.message}>
+                <FormControl as="textarea" rows={2} maxLength={250} {...register("address")} placeholder="House no, street, town (printed on the tax invoice)" />
               </Field>
               <Field label="Company Name" icon="mdi:domain" error={errors.companyName?.message}>
                 <FormControl type="text" {...register("companyName")} placeholder="Enter company name" />

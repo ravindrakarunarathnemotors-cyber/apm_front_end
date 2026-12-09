@@ -190,7 +190,7 @@ export default function SparePartsSections({ jobId, readOnly: lockedByParent, ma
     const v = live[i.id]?.[field];
     if (v === undefined) return;
     const n = Number(v);
-    const ok = Number.isFinite(n) && n !== i[field] && (field !== "qty" || n >= 1);
+    const ok = Number.isFinite(n) && n !== i[field] && (field !== "qty" || (n > 0 && (i.decimalQty === false ? Number.isInteger(n) : true)));
     if (ok) await patch(i, { [field]: n });
     setLive((m) => { const x = { ...m }; if (x[i.id]) { x[i.id] = { ...x[i.id] }; delete x[i.id][field]; } return x; });
   };
@@ -304,7 +304,7 @@ export default function SparePartsSections({ jobId, readOnly: lockedByParent, ma
                             {warrantyOn && <div><ClaimPill on={Boolean(i.warrantyClaim)} disabled={readOnly} onChange={(v) => toggleClaim(i, v)} /></div>}</td>
                           <td className="small">{i.brand || "-"}</td>
                           <td className="small">{i.quality || "-"}</td>
-                          <td><FormControl size="sm" type="number" min="1" disabled={readOnly} value={live[i.id]?.qty ?? i.qty} onChange={(e) => setLiveField(i.id, "qty", e.target.value)} onBlur={() => commit(i, "qty")} /></td>
+                          <td><FormControl size="sm" type="number" min={i.decimalQty === false ? "1" : "0.01"} step={i.decimalQty === false ? "1" : "0.01"} disabled={readOnly} value={live[i.id]?.qty ?? i.qty} onChange={(e) => setLiveField(i.id, "qty", e.target.value)} onBlur={() => commit(i, "qty")} />{i.unit && i.decimalQty !== false && <div className="small text-muted text-center">{i.unit}</div>}</td>
                           <td className="text-end text-nowrap">
                             <div className={claimed(i) ? "text-muted text-decoration-line-through" : "fw-semibold"}>{money(adjUnit(i.unitPrice, i.markupPercent))}</div>
                             {!claimed(i) && (!readOnly || i.markupPercent != null) && (
@@ -353,7 +353,7 @@ export default function SparePartsSections({ jobId, readOnly: lockedByParent, ma
                       </div>
                       <div className="col-4 col-md-1">
                         <Form.Label htmlFor="sp-qty" className="small fw-semibold mb-1">Qty</Form.Label>
-                        <FormControl id="sp-qty" size="sm" type="number" min="1" placeholder="1" value={manual.qty} onChange={(e) => setManual({ ...manual, qty: e.target.value })} />
+                        <FormControl id="sp-qty" size="sm" type="number" min="0.01" step="0.01" placeholder="1" value={manual.qty} onChange={(e) => setManual({ ...manual, qty: e.target.value })} />
                       </div>
                       <div className="col-8 col-md-2">
                         <Form.Label htmlFor="sp-price" className="small fw-semibold mb-1">Unit price (Rs.)</Form.Label>

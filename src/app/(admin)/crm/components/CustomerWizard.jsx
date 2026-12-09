@@ -67,6 +67,7 @@ const schema = yup.object({
     .string()
     .matches(phoneRegex, { message: "Phone number must be between 10 and 11 digits", excludeEmptyString: true }),
   email: yup.string().trim().email("Invalid email"), // optional, but must be valid if filled
+  address: yup.string().trim().max(250, "The address is too long"),
   profession: yup.string().trim(),
   birthDate: yup
     .string()
@@ -103,7 +104,7 @@ const BASE_STAGES = [
     icon: "mdi:account-plus-outline",
     parts: [
       {
-        fields: ["customerName", "nic", "companyName", "contactNumber", "altContactNumber", "email", "profession", "birthDate", "sourceId", "referredByCode"],
+        fields: ["customerName", "nic", "companyName", "contactNumber", "altContactNumber", "email", "address", "profession", "birthDate", "sourceId", "referredByCode"],
       },
       { fields: ["vehicles"] },
     ],
@@ -128,6 +129,7 @@ const BASE_STAGES = [
 
 const defaultValues = {
   customerId: "",
+  address: "",
   birthDate: "",
   sourceId: "",
   groupId: "",

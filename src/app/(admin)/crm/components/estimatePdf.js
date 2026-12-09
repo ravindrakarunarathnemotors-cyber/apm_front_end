@@ -19,7 +19,9 @@ const loadPdfLibs = async () => {
 export const PRINT_SCRIPT = "<script>(function(){var done=false;function go(){if(done)return;done=true;window.print()}var im=document.images[0];if(!im||im.complete){setTimeout(go,150)}else{im.onload=go;im.onerror=go;setTimeout(go,2500)}})();<\/script>";
 
 // html = a full document WITHOUT the print script. Saved as <base>.pdf; if the PDF tools cannot load it is saved as <base>.html instead.
-export async function savePdf(html, base) {
+// opts.asBlob = true: returns the PDF as a Blob instead of saving it (throws when the PDF tools cannot load).
+// opts.letterhead = true: the document has a letterhead (thead.lh-t > .lh-head, tfoot.lh-t > .lh-foot). They are drawn on EVERY page of the PDF and the content flows between them.
+export async function savePdf(html, base, opts = {}) {
   let holder;
   try {
     await loadPdfLibs();
@@ -57,21 +59,65 @@ export async function savePdf(html, base) {
       }
     }));
     await Promise.all([...root.querySelectorAll("img")].map((im) => (im.complete ? null : new Promise((r) => { im.onload = r; im.onerror = r; setTimeout(r, 3000); }))));
-    const canvas = await window.html2canvas(root, { scale: 2, useCORS: true, backgroundColor: "#ffffff", width: 794, windowWidth: 794, scrollX: 0, scrollY: 0, x: 0, y: 0 });
+    const LH = Boolean(opts.letterhead) && root.querySelector(".lh-head") && root.querySelector(".lh-foot");
+    const SCALE = 2, W = 794;
+    const shot = (el) => window.html2canvas(el, { scale: SCALE, useCORS: true, backgroundColor: LH ? null : "#ffffff", width: el === root ? W : el.offsetWidth, windowWidth: W, scrollX: 0, scrollY: 0, x: 0, y: 0 });
     const { jsPDF } = window.jspdf;
     const pdf = new jsPDF({ unit: "mm", format: "a4", orientation: "portrait" });
-    const M = 8, pageW = 210 - M * 2, pageH = 297 - M * 2;
-    const slicePx = Math.floor((pageH / pageW) * canvas.width); // canvas pixels that fit on one page
-    for (let y = 0, n = 0; y < canvas.height; y += slicePx, n++) {
-      const h = Math.min(slicePx, canvas.height - y);
-      const part = document.createElement("canvas");
-      part.width = canvas.width; part.height = h;
-      part.getContext("2d").drawImage(canvas, 0, y, canvas.width, h, 0, 0, canvas.width, h);
-      if (n > 0) pdf.addPage();
-      pdf.addImage(part.toDataURL("image/jpeg", 0.98), "JPEG", M, M, pageW, (h / canvas.width) * pageW);
+    if (LH) {
+      // letterhead: header + bottom bar are drawn once, then placed on every page; the page content flows between them
+      const headEl = root.querySelector(".lh-head"), footEl = root.querySelector(".lh-foot");
+      const head = await shot(headEl), foot = await shot(footEl);
+      root.querySelectorAll(".lh-t").forEach((e) => e.remove());                 // content only from here on
+      const wrap = root.querySelector(".wrap"); if (wrap) { wrap.style.height = "auto"; }
+      root.style.background = "transparent";
+      const headMm = (head.height / head.width) * 210, footMm = (foot.height / foot.width) * 210;
+      const GAP = 2, topMm = headMm + GAP, areaMm = 297 - topMm - footMm - GAP;   // the content area of one page
+      const rootTop = root.getBoundingClientRect().top;
+      const rel = (el) => { const r = el.getBoundingClientRect(); return { top: (r.top - rootTop) * SCALE, bottom: (r.bottom - rootTop) * SCALE }; };
+      const rowBottoms = [...root.querySelectorAll("tr, li, h2, p, .box, .foot")].map((e) => rel(e).bottom).sort((x, y) => x - y);
+      const keeps = [...root.querySelectorAll(".keep")].map(rel);
+      const canvas = await shot(root);
+      const areaPx = Math.floor((areaMm / 210) * canvas.width);
+      const toPng = (c) => c.toDataURL("image/png");
+      const headUrl = toPng(head), footUrl = toPng(foot);
+      let y = 0, n = 0;
+      while (y < canvas.height - 1) {
+        let end = Math.min(y + areaPx, canvas.height);
+        if (end < canvas.height) {
+          // never cut through a block that belongs together (totals, signatures, terms); otherwise break after the last whole row
+          const k = keeps.find((q) => q.top < end && q.bottom > end && q.top > y + areaPx * 0.25);
+          if (k) end = Math.floor(k.top);
+          else { const fit = rowBottoms.filter((b) => b <= end && b > y + areaPx * 0.4); if (fit.length) end = Math.floor(fit[fit.length - 1]); }
+        }
+        const h = Math.max(1, end - y);
+        const part = document.createElement("canvas");
+        part.width = canvas.width; part.height = h;
+        part.getContext("2d").drawImage(canvas, 0, y, canvas.width, h, 0, 0, canvas.width, h);
+        if (n > 0) pdf.addPage();
+        pdf.addImage(headUrl, "PNG", 0, 0, 210, headMm);
+        pdf.addImage(toPng(part), "PNG", 0, topMm, 210, (h / canvas.width) * 210);
+        pdf.addImage(footUrl, "PNG", 0, 297 - footMm, 210, footMm);
+        y = end; n++;
+      }
+    } else {
+      const canvas = await shot(root);
+      const M = 8, pageW = 210 - M * 2, pageH = 297 - M * 2;
+      const slicePx = Math.floor((pageH / pageW) * canvas.width); // canvas pixels that fit on one page
+      for (let y = 0, n = 0; y < canvas.height; y += slicePx, n++) {
+        const h = Math.min(slicePx, canvas.height - y);
+        const part = document.createElement("canvas");
+        part.width = canvas.width; part.height = h;
+        part.getContext("2d").drawImage(canvas, 0, y, canvas.width, h, 0, 0, canvas.width, h);
+        if (n > 0) pdf.addPage();
+        pdf.addImage(part.toDataURL("image/jpeg", 0.98), "JPEG", M, M, pageW, (h / canvas.width) * pageW);
+      }
     }
+    if (opts.asBlob) return pdf.output("blob");   // the caller uploads it (e.g. the estimate link in the SMS)
     pdf.save(`${base}.pdf`);
-  } catch (_) {
+    return null;
+  } catch (err) {
+    if (opts.asBlob) throw err;
     const a = document.createElement("a");
     a.href = URL.createObjectURL(new Blob([html], { type: "text/html" }));
     a.download = `${base}.html`; document.body.appendChild(a); a.click(); a.remove();
@@ -80,6 +126,23 @@ export async function savePdf(html, base) {
 }
 
 // html = a full document WITHOUT the print script: opens a new window and the print dialog
+// Prints in a hidden frame of the SAME page: no new tab, so a pop-up blocker cannot stop it (used right after a payment).
+// The print dialog of the browser still opens, unless Chrome runs with --kiosk-printing (then it goes to the default printer silently).
+export function printHtmlInFrame(html) {
+  const f = document.createElement("iframe");
+  f.setAttribute("aria-hidden", "true");
+  f.style.cssText = "position:fixed;right:0;bottom:0;width:0;height:0;border:0;opacity:0";
+  document.body.appendChild(f);
+  const clean = () => { try { f.remove(); } catch (_) { /* ignore */ } };
+  try {
+    const d = f.contentDocument;
+    d.open(); d.write(html.replace("</body>", `${PRINT_SCRIPT}</body>`)); d.close();
+    f.contentWindow.addEventListener("afterprint", () => setTimeout(clean, 500));
+  } catch (_) { clean(); return false; }
+  setTimeout(clean, 180000);
+  return true;
+}
+
 export function printHtml(html) {
   const w = window.open("", "_blank");
   if (!w) return Swal.fire({ title: "Pop-up blocked", text: "Allow pop-ups to print the estimate.", icon: "info" });

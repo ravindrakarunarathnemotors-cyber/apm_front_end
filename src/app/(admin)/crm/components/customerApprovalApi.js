@@ -31,6 +31,10 @@ const customerApprovalApi = apiSlice.injectEndpoints({
       query: (jobId) => ({ url: `/customer_approval/jobs/${jobId}/customer-approval/complete`, method: "POST" }),
       invalidatesTags: ["Evidence", "Jobs"],
     }),
+    backToJobInspection: builder.mutation({       // jobId  (only while the customer has not approved and the estimate has not been sent)
+      query: (jobId) => ({ url: `/customer_approval/jobs/${jobId}/customer-approval/back-to-inspection`, method: "POST" }),
+      invalidatesTags: ["Evidence", "Jobs"],
+    }),
   }),
 });
 
@@ -42,4 +46,5 @@ export const {
   useSendApprovalSmsMutation,
   useSendClientPartsSmsMutation,
   useCompleteCustomerApprovalMutation,
+  useBackToJobInspectionMutation,
 } = customerApprovalApi;
