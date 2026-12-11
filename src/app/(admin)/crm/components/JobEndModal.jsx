@@ -15,7 +15,6 @@ export default function JobEndModal({ jobId, onHide, onSaved }) {
   const { data, isLoading, isError, error: loadError } = useGetJobEndQuery(jobId, { skip: !jobId, refetchOnMountOrArgChange: true });
   const [endJob, { isLoading: ending }] = useEndJobMutation();
   const [confirmCopy, { isLoading: confirming }] = useConfirmJobCardCopyMutation();
-  const [copyYes, setCopyYes] = useState(false);   // step 2: Yes chosen -> the Confirmed button appears
   const [viewCard, setViewCard] = useState(false);  // soft copy of the job card
 
   const job = data?.job;
@@ -24,15 +23,19 @@ export default function JobEndModal({ jobId, onHide, onSaved }) {
   const fail = (ex, fb) => Swal.fire({ title: "Please check", text: ex?.data?.message || fb, icon: "error", confirmButtonColor: "#111" });
 
   const doEnd = async () => {
+    const c = await Swal.fire({ title: "End this job?", text: "All the work is finished. The job will be marked as completed.", icon: "question", showCancelButton: true, confirmButtonText: "End job", confirmButtonColor: "#15803d", cancelButtonText: "Not yet" });
+    if (!c.isConfirmed) return;
     try { await endJob(jobId).unwrap(); } catch (ex) { fail(ex, "Could not end the job."); }
   };
-  const doConfirm = async () => {
+  const doSend = async () => {
+    const c = await Swal.fire({ title: "Send the job card to Accounts?", text: "Please check the soft copy first. Once sent, it cannot be undone.", icon: "question", showCancelButton: true, confirmButtonText: "Send", confirmButtonColor: "#15803d", cancelButtonText: "Cancel" });
+    if (!c.isConfirmed) return;
     try {
       const r = await confirmCopy(jobId).unwrap();
-      await Swal.fire({ title: "Confirmed", text: "The job card is copied to the Account Department.", icon: "success", timer: 1800, showConfirmButton: false });
+      await Swal.fire({ title: "Sent", text: "The job card is copied to the Account Department.", icon: "success", timer: 1800, showConfirmButton: false });
       onSaved?.({ jobId, stageCompleted: Boolean(r.stageCompleted) });
       onHide();
-    } catch (ex) { fail(ex, "Could not confirm."); }
+    } catch (ex) { fail(ex, "Could not send the job card."); }
   };
 
   const body = () => {
@@ -49,37 +52,37 @@ export default function JobEndModal({ jobId, onHide, onSaved }) {
         </div>
         {!copied && !data.canRecord && <Alert variant="info">This job has not reached this stage yet.</Alert>}
 
-        <div className="je-card">
-          <div className="je-title"><Icon icon="mdi:flag-checkered" width="20" height="20" /> End this job</div>
-          <div className="fs-5 fw-semibold mb-3">Are you sure that you want to end this job?</div>
-          {ended ? (
-            <div className="je-done"><Icon icon="mdi:check-decagram" width="30" height="30" /> <div><div className="fw-bold fs-5">Job Completed</div><div className="small">{new Date(data.header.endedAt).toLocaleString()}{data.header.endedByName ? ` · ${data.header.endedByName}` : ""}</div></div></div>
-          ) : (
-            <Button variant="success" size="lg" disabled={locked || ending} onClick={doEnd}>{ending ? <Spinner size="sm" /> : <Icon icon="mdi:check" />} Yes</Button>
-          )}
+        <div className={`je-step ${ended ? "ok" : "now"}`}>
+          <div className="je-num">{ended ? <Icon icon="mdi:check" width="20" height="20" /> : 1}</div>
+          <div className="je-main">
+            <div className="je-h">End this job</div>
+            {ended ? (
+              <div className="je-sub text-success fw-semibold">Job completed · {new Date(data.header.endedAt).toLocaleString()}{data.header.endedByName ? ` · ${data.header.endedByName}` : ""}</div>
+            ) : (
+              <>
+                <div className="je-sub">All the work is finished and checked.</div>
+                <Button variant="dark" disabled={locked || ending} onClick={doEnd}>{ending ? <Spinner size="sm" /> : <Icon icon="mdi:flag-checkered" />} End job</Button>
+              </>
+            )}
+          </div>
         </div>
 
-        <div className={`je-card ${ended ? "" : "je-muted"}`} aria-disabled={!ended}>
-          <div className="je-title"><Icon icon="mdi:file-send-outline" width="20" height="20" /> Job card to Account Department</div>
-          <div className="fs-5 fw-semibold">Are you sure that you need to Copy Job Card to Account Department ?</div>
-          <div className="text-muted mb-3">(Check soft copy before sending it)</div>
-          {copied ? (
-            <div className="je-done"><Icon icon="mdi:check-decagram" width="30" height="30" /> <div><div className="fw-bold fs-5">Confirmed</div><div className="small">{new Date(data.header.copiedAt).toLocaleString()}{data.header.copiedByName ? ` · ${data.header.copiedByName}` : ""}</div></div></div>
-          ) : (
-            <>
-              <Button variant="outline-dark" className="mb-3" onClick={() => setViewCard(true)}><Icon icon="mdi:eye-outline" /> View job card (soft copy)</Button>
-              <div className="d-flex gap-2 flex-wrap">
-                <button type="button" disabled={!ended || locked} className={`je-choice ${copyYes ? "yes" : ""}`} onClick={() => setCopyYes(true)}>Yes</button>
-                <button type="button" disabled={!ended || locked} className="je-choice" onClick={() => setCopyYes(false)}>Cancel</button>
-              </div>
-              {copyYes && (
-                <div className="mt-3">
-                  <div className="small text-muted mb-2">If yes, please click Confirmed.</div>
-                  <Button variant="success" size="lg" disabled={confirming} onClick={doConfirm}>{confirming ? <Spinner size="sm" /> : <Icon icon="mdi:check-circle-outline" />} Confirmed</Button>
+        <div className={`je-step ${copied ? "ok" : ended ? "now" : "wait"}`}>
+          <div className="je-num">{copied ? <Icon icon="mdi:check" width="20" height="20" /> : 2}</div>
+          <div className="je-main">
+            <div className="je-h">Send the job card to the Account Department</div>
+            {copied ? (
+              <div className="je-sub text-success fw-semibold">Sent · {new Date(data.header.copiedAt).toLocaleString()}{data.header.copiedByName ? ` · ${data.header.copiedByName}` : ""}</div>
+            ) : (
+              <>
+                <div className="je-sub">{ended ? "Check the soft copy, then send it." : "Available after the job is ended."}</div>
+                <div className="d-flex gap-2 flex-wrap">
+                  <Button variant="outline-dark" disabled={!ended} onClick={() => setViewCard(true)}><Icon icon="mdi:eye-outline" /> View job card</Button>
+                  <Button variant="dark" disabled={!ended || locked || confirming} onClick={doSend}>{confirming ? <Spinner size="sm" /> : <Icon icon="mdi:file-send-outline" />} Send to Accounts</Button>
                 </div>
-              )}
-            </>
-          )}
+              </>
+            )}
+          </div>
         </div>
       </>
     );
@@ -98,12 +101,16 @@ export default function JobEndModal({ jobId, onHide, onSaved }) {
           .je-modal .modal-footer { background: #f6f6f7; border-top: 1px solid #e3e3e6; }
           .je-modal .modal-footer .btn { min-height: 44px; border-radius: 12px; padding: 0 22px; }
           .je-job { display: flex; flex-wrap: wrap; gap: 28px; background: #fff; border: 1px solid #e3e3e6; border-left: 5px solid #c8102e; border-radius: 14px; padding: 12px 16px; margin-bottom: 14px; }
-          .je-card { background: #fff; border: 1px solid #e3e3e6; border-radius: 14px; padding: 16px 18px; margin-bottom: 14px; }
-          .je-muted { opacity: .4; filter: grayscale(.7); pointer-events: none; user-select: none; }
-          .je-title { font-size: .8rem; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; color: #c8102e; margin-bottom: 10px; display: flex; align-items: center; gap: 8px; }
-          .je-done { display: flex; align-items: center; gap: 12px; border-radius: 14px; padding: 14px 16px; color: #fff; background: linear-gradient(135deg,#052e16,#15803d 60%,#22c55e); }
-          .je-choice { min-width: 90px; min-height: 46px; padding: 0 22px; border-radius: 12px; border: 1.5px solid #d6d9de; background: #fff; font-weight: 700; }
-          .je-choice.yes { border-color: #16a34a; background: #f0fdf4; color: #14532d; }
+          .je-step { display: flex; gap: 14px; background: #fff; border: 1.5px solid #e3e3e6; border-radius: 14px; padding: 16px 18px; margin-bottom: 12px; }
+          .je-step.now { border-color: #111; }
+          .je-step.ok { border-color: #16a34a; background: #f0fdf4; }
+          .je-step.wait { opacity: .55; }
+          .je-num { flex: none; width: 34px; height: 34px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-weight: 800; background: #e5e7eb; color: #374151; }
+          .je-step.now .je-num { background: #111; color: #fff; }
+          .je-step.ok .je-num { background: #16a34a; color: #fff; }
+          .je-main { flex: 1; }
+          .je-h { font-weight: 700; font-size: 1.05rem; }
+          .je-sub { color: #6b7280; margin: 2px 0 12px; font-size: .92rem; }
         `}</style>
         <Modal.Header closeButton closeVariant="white" className="je-head">
           <Modal.Title className="fs-5 d-flex align-items-center gap-3 text-white">

@@ -6,11 +6,11 @@ import { Icon } from "@iconify/react";
 import Swal from "sweetalert2";
 import { useCompleteHandoverCheckMutation, useGetHandoverCheckQuery, useSaveHandoverCheckMutation } from "./handoverCheckApi";
 
-// Handover readiness (the stage after "Job Completed"): b. property, c. keys, d. ERP, e. customer awareness,
+// Handover readiness (the stage after "Job Completed"): b. property, c. keys, d. customer awareness,
 // then "All above facts are cleared"  Yes / Need to recheck.
 // Props: jobId, onHide, onSaved?({ jobId, stageCompleted })
 export default function HandoverCheckModal({ jobId, onHide, onSaved }) {
-  const { data, isLoading, isError, error: loadError } = useGetHandoverCheckQuery(jobId, { skip: !jobId, refetchOnMountOrArgChange: true });
+  const { data, isLoading, isError, error: loadError, refetch, isFetching } = useGetHandoverCheckQuery(jobId, { skip: !jobId, refetchOnMountOrArgChange: true });
   const [saveDraft, { isLoading: saving }] = useSaveHandoverCheckMutation();
   const [complete, { isLoading: completing }] = useCompleteHandoverCheckMutation();
   const [ans, setAns] = useState({});   // { B: "YES" | "NO" }
@@ -32,7 +32,7 @@ export default function HandoverCheckModal({ jobId, onHide, onSaved }) {
   const answered = items.filter((x) => ans[x.key]).length;
   const choose = (k, v) => !locked && setAns((a) => ({ ...a, [k]: a[k] === v ? undefined : v }));
   const fail = (m) => Swal.fire({ title: "Please check", text: m, icon: "error", confirmButtonColor: "#111" });
-  const letter = (key) => key.toLowerCase();
+  const letter = (n) => String.fromCharCode(98 + n);   // b, c, d ... (a is the invoice)
 
   const submit = async () => {
     if (!answer) return fail("Select Yes or Need to recheck.");
@@ -43,6 +43,14 @@ export default function HandoverCheckModal({ jobId, onHide, onSaved }) {
     }
     if (answered < items.length) return fail(`Select Yes or No for every item first (${items.length - answered} left).`);
     if (ticked < items.length) return fail(`${items.length - ticked} item(s) are marked No. Select "Need to recheck" and write what must be fixed.`);
+    // the invoice status is not live: fetch it again so a payment made a moment ago is seen, then warn when it is still not fully paid
+    let inv = data?.invoice;
+    try { inv = (await refetch().unwrap())?.invoice; } catch (_) { /* keep the loaded status */ }
+    if (!inv || inv.status !== "PAID") {
+      const what = !inv ? "No invoice was found for this job." : inv.status === "PARTIAL" ? `The invoice is only partly paid. Balance ${money(inv.balance)}.` : inv.status === "CANCELLED" ? "The invoice is cancelled." : `The invoice is unpaid. Balance ${money(inv.balance)}.`;
+      const w = await Swal.fire({ title: "Payment not received", text: `${what} Complete the stage anyway?`, icon: "warning", showCancelButton: true, confirmButtonText: "Complete anyway", cancelButtonText: "Cancel", confirmButtonColor: "#111", reverseButtons: true });
+      if (!w.isConfirmed) { refetch(); return; }   // cancelled: check the payment status again
+    }
     const c = await Swal.fire({ title: "All the facts are cleared?", text: "The stage completes.", icon: "question", showCancelButton: true, confirmButtonText: "Yes, complete", confirmButtonColor: "#15803d" });
     if (!c.isConfirmed) return;
     try {
@@ -62,6 +70,7 @@ export default function HandoverCheckModal({ jobId, onHide, onSaved }) {
         <div className="hc-title"><Icon icon="mdi:receipt-text-outline" width="20" height="20" /> Invoice payment</div>
         <div className="hc-payrow">
           <span className="hc-paybadge"><Icon icon={icon} width="22" height="22" /> {label}</span>
+          {!done && <Button size="sm" variant="outline-dark" className="ms-auto" disabled={isFetching} onClick={() => refetch()}>{isFetching ? <Spinner size="sm" /> : <Icon icon="mdi:refresh" />} Check payment</Button>}
         </div>
       </div>
     );
@@ -87,9 +96,9 @@ export default function HandoverCheckModal({ jobId, onHide, onSaved }) {
         </div>
         <div className="hc-card">
           <div className="hc-title"><Icon icon="mdi:clipboard-check-outline" width="20" height="20" /> Before handing over the vehicle</div>
-          {items.map((x) => (
+          {items.map((x, n) => (
             <div key={x.key} className={`hc-row hc-sel ${ans[x.key] === "YES" ? "on" : ans[x.key] === "NO" ? "bad" : ""} ${locked ? "lock" : ""}`}>
-              <span className="hc-l">{letter(x.key)}.</span><span style={{ flex: 1, minWidth: 140 }}>{x.label}</span>
+              <span className="hc-l">{letter(n)}.</span><span style={{ flex: 1, minWidth: 140 }}>{x.label}</span>
               <div className="hc-seg">
                 {[["YES", "Yes", "mdi:check"], ["NO", "No", "mdi:close"]].map(([v, t, ic]) => (
                   <button key={v} type="button" disabled={locked} className={`hc-segbtn ${ans[x.key] === v ? (v === "YES" ? "yes" : "no") : ""}`} onClick={() => choose(x.key, v)}><Icon icon={ic} width="16" height="16" /> {t}</button>

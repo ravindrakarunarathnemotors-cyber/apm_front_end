@@ -185,8 +185,8 @@ export default function EvidenceReportPage() {
           <dl className="ev-meta">
             <div><dt>Vehicle</dt><dd>{data.regNo}</dd></div>
             <div><dt>Job number</dt><dd>{data.jobNo}</dd></div>
-            <div><dt>Inspection date</dt><dd>{fmtDate(data.updatedAt)}</dd></div>
-            <div><dt>Time</dt><dd>{fmtTime(data.updatedAt)}</dd></div>
+            <div><dt>Inspection date</dt><dd>{data.updatedDate || fmtDate(data.updatedAt)}</dd></div>
+            <div><dt>Time</dt><dd>{data.updatedTime ? `${data.updatedTime} (Sri Lanka time)` : fmtTime(data.updatedAt)}</dd></div>
           </dl>
         </div>
       </section>

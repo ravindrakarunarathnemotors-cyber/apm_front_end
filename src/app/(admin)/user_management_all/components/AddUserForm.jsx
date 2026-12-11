@@ -8,6 +8,7 @@ import {
   useGetRolesMutation,
   useGetBranchesMutation, // <-- aluth (apiSlice ekata add karanna)
   useCheckUsernameMutation,
+  useGetEmployeesForUserQuery,
 } from "@/store/features/apiSlice";
 import { Button, Col, Form, FormControl, FormLabel, FormSelect, Row } from "react-bootstrap";
 import UmCard from "./UmCard";
@@ -55,6 +56,7 @@ const schema = yup.object({
   role: yup.string().required("Role is required"),
   branch: yup.string().required("Branch is required"),
   bayId: yup.string().nullable(),            // optional: a Bay Station user is tied to one bay
+  employeeId: yup.string().nullable(),       // optional: the account is made for an existing HR employee
 });
 
 // (defined outside the form component: a component defined inside it would be re-created on every key press and the input would lose its focus)
@@ -87,6 +89,7 @@ export default function AddUserForm({ title = "Add New User", onSuccess }) {
   ] = useGetBranchesMutation();
   const [checkUsername] = useCheckUsernameMutation();
   const { data: bays = [] } = useGetBayStationBaysQuery();
+  const { data: employees = [], isFetching: isEmpLoading, refetch: refetchEmployees } = useGetEmployeesForUserQuery(undefined, { refetchOnMountOrArgChange: true });
   const [bayDept, setBayDept] = useState("");                       // the department picked first, the bay list shows only its bays
   const activeBays = bays.filter((b) => b.isActive);
   const bayDepts = [...new Map(activeBays.map((b) => [String(b.departmentId), b.departmentName])).entries()];
@@ -94,6 +97,7 @@ export default function AddUserForm({ title = "Add New User", onSuccess }) {
   const [usernameError, setUsernameError] = useState("");
   const [usernameChecking, setUsernameChecking] = useState(false);   // the submit waits for the check
   const [showPw, setShowPw] = useState(false);
+  const [sendSms, setSendSms] = useState(true);   // SMS the login details to the new user
 
   // Session storage eken role_id & branch_id
   const [sessionRoleId, setSessionRoleId] = useState(null);
@@ -125,6 +129,22 @@ export default function AddUserForm({ title = "Add New User", onSuccess }) {
     }
   }, [sessionRoleId, sessionBranchId, isAdmin, setValue]);
 
+  // picking an employee fills the name, NIC, mobile, e-mail, branch and role from the HR record (all still editable)
+  const pickEmployee = (id) => {
+    setValue("employeeId", id);
+    const e = employees.find((x) => String(x.id) === String(id));
+    if (!e) return;
+    const parts = String(e.fullName || "").trim().split(/\s+/);
+    const opt = { shouldValidate: true, shouldDirty: true };
+    setValue("firstName", parts.length > 1 ? parts.slice(0, -1).join(" ") : parts[0] || "", opt);   // the last word is the last name (change it if needed)
+    setValue("lastName", parts.length > 1 ? parts[parts.length - 1] : "", opt);
+    setValue("nic", e.nic || "", opt);
+    setValue("phone", e.mobile || "", opt);
+    setValue("email", e.email || "", opt);
+    if (isAdmin && e.branchId) setValue("branch", String(e.branchId), opt);
+    if (e.roleId && roleList.some((r) => String(r.id) === String(e.roleId))) setValue("role", String(e.roleId), opt);
+  };
+
   const debouncedCheck = useMemo(
     () =>
       debounce(async (username) => {
@@ -154,16 +174,17 @@ export default function AddUserForm({ title = "Add New User", onSuccess }) {
   const showError = (title, text) =>
     Swal.fire({ title, text, icon: "error", confirmButtonText: "OK" });
 
-  const handleSuccess = () => {
+  const handleSuccess = (sms) => {
     Swal.fire({
       title: "Success!",
-      text: "User added successfully!",
+      text: `User added successfully!${sms?.skipped ? "" : sms?.sent ? " The login details were sent by SMS." : ` The SMS could not be sent${sms?.error ? ` (${sms.error})` : ""}, please tell the user the password yourself.`}`,
       icon: "success",
       confirmButtonText: "OK",
     });
     reset();
     setBayDept("");
     setUsernameError("");
+    refetchEmployees();
     // reset() ekata passe admin nemei nam branch eka ayeth set karanna
     if (!isAdmin && sessionBranchId) {
       setValue("branch", String(sessionBranchId));
@@ -176,12 +197,12 @@ export default function AddUserForm({ title = "Add New User", onSuccess }) {
 
     // the server takes the logged-in user (and, for a branch user, the branch) from the token; nothing about "who I am" is sent from here
     const { confirmPassword, ...rest } = data;
-    const requestdata = { ...rest, branch: isAdmin ? data.branch : undefined };
+    const requestdata = { ...rest, branch: isAdmin ? data.branch : undefined, sendSms };
 
     try {
       const response = await run(() => addUser(requestdata).unwrap());
       if (response.message === "sameuser") showError("Username Exist", "Same User Found");
-      else handleSuccess();
+      else handleSuccess(response.sms);
     } catch (err) {
       console.error("Error adding user:", err);
       showError("Error", err?.data?.message || "Failed to add user. Please try again.");
@@ -244,6 +265,12 @@ export default function AddUserForm({ title = "Add New User", onSuccess }) {
           <Field label="Confirm password" icon="mdi:lock-check-outline" error={errors.confirmPassword?.message}>
             <input className="au-ctl" type={showPw ? "text" : "password"} autoComplete="new-password" placeholder="Re-enter the password" {...register("confirmPassword")} />
           </Field>
+          <div className="au-wide">
+            <label style={{ display: "flex", alignItems: "center", gap: 8, margin: 0, fontSize: ".9rem" }}>
+              <input type="checkbox" checked={sendSms} onChange={(e) => setSendSms(e.target.checked)} />
+              SMS the username and password to the user's mobile number (asks the user to change the password at the first login)
+            </label>
+          </div>
           {pw ? (
             <div className="au-wide au-meter" aria-label={`Password strength: ${strengthLabel}`}>
               {[1, 2, 3, 4].map((n) => <i key={n} className={strength >= n ? `on${strength}` : ""} />)}
@@ -253,6 +280,13 @@ export default function AddUserForm({ title = "Add New User", onSuccess }) {
         </Section>
 
         <Section no="2" title="Personal details" sub="Name and NIC">
+          <Field wide label="Employee (optional)" icon="mdi:badge-account-horizontal-outline"
+            hint={employees.length ? "Pick an employee that has no account yet to fill the details below. Leave empty for a person who is not an employee." : isEmpLoading ? "Loading employees..." : "Every employee already has an account."}>
+            <select className="au-ctl" {...register("employeeId")} onChange={(e) => pickEmployee(e.target.value)}>
+              <option value="">Not an employee / type the details</option>
+              {employees.map((e) => <option key={e.id} value={e.id}>{e.employeeNo} - {e.fullName}{e.designation ? ` (${e.designation})` : ""}</option>)}
+            </select>
+          </Field>
           <Field label="First name" icon="mdi:card-account-details-outline" error={errors.firstName?.message}>
             <input className="au-ctl" type="text" placeholder="First name" {...register("firstName")} />
           </Field>

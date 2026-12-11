@@ -63,6 +63,14 @@ const groupItems = (items) => {
 };
 
 /* ----------------------------- edit the checklist (add / rename / remove) ----------------------------- */
+// small photo of a stock item in the search lists (click to enlarge)
+function PartThumb({ p }) {
+  const open = (e) => { e.preventDefault(); e.stopPropagation(); if (p.imageUrl) Swal.fire({ title: p.name, imageUrl: p.imageUrl, imageAlt: p.name, imageWidth: 420, showConfirmButton: false, showCloseButton: true }); };
+  return p.imageUrl
+    ? <img src={p.imageUrl} alt="" width="48" height="48" className="rounded border flex-shrink-0" style={{ objectFit: "cover", cursor: "zoom-in" }} onClick={open} title="Click to enlarge" />
+    : <span className="d-inline-flex align-items-center justify-content-center rounded border bg-light text-muted flex-shrink-0" style={{ width: 48, height: 48 }} title="No photo"><Icon icon="mdi:image-off-outline" width="22" height="22" /></span>;
+}
+
 function ManageItems({ department, onHide }) {
   const { data, isLoading, isError, error } = useGetDryingItemsQuery(department.id, { refetchOnMountOrArgChange: true });
   const [addItem, { isLoading: adding }] = useAddDryingItemMutation();
@@ -316,6 +324,7 @@ function FluidRow({ f, opt, value, onChange, disabled }) {
                 {results && results.length === 0 && <div className="p-3 text-muted small">No item found. Type another name or brand.</div>}
                 {(results || []).map((p) => (
                   <button key={p.id} type="button" className={`dc-part ${value.partId === p.id ? "on" : ""}`} onClick={() => pickItem(p)}>
+                    <PartThumb p={p} />
                     <span className="flex-grow-1 text-start">
                       <span className="d-block fw-semibold lh-sm">{p.name}</span>
                       <span className="small text-muted">{[p.brand, p.partNo].filter(Boolean).join(" · ")}</span>
@@ -422,6 +431,7 @@ function FilterCard({ f, value, onChange, disabled }) {
                 {results && results.length === 0 && <div className="p-3 text-muted small">No filter found in the stock list.{SHOW_MANUAL_FILTER ? " Use “Not in stock / manual price”." : ""}</div>}
                 {(results || []).map((p) => (
                   <button key={p.id} type="button" disabled={disabled || p.stockQty <= 0} className={`dc-part ${value.partId === p.id ? "on" : ""}`} onClick={() => pickPart(p)}>
+                    <PartThumb p={p} />
                     <span className="flex-grow-1 text-start">
                       <span className="d-block fw-semibold lh-sm">{p.name}</span>
                       <span className="small text-muted">{[p.brand, p.quality, p.partNo].filter(Boolean).join(" · ")}</span>
@@ -669,7 +679,7 @@ function DryingForm({ data, onHide, onSaved }) {
           .dc-tabs button { flex: 1 1 100%; justify-content: center; }
           .dc-fluid .dc-price { min-width: 0 !important; width: 100%; }
           .dc-part { flex-wrap: wrap; }
-          .dc-part > .flex-grow-1 { flex: 1 1 100%; }
+          .dc-part > .flex-grow-1 { flex: 1 1 calc(100% - 64px); }
         }
         .dc-lbl { display: block; font-size: .7rem; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; color: #6b7280; margin-bottom: 3px; }
         .dc-price { min-height: 46px; display: flex; align-items: center; justify-content: center; border-radius: 12px; background: #111; color: #fff; font-weight: 800; box-shadow: inset 0 -3px 0 #c8102e; padding: 0 12px; white-space: nowrap; }

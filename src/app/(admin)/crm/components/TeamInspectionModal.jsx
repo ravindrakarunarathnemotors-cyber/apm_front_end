@@ -41,6 +41,7 @@ export default function TeamInspectionModal({ jobId, onHide, onSaved }) {
   const work = data?.work || [];
   const workItems = work.flatMap((g) => g.items);
   const workDone = workItems.filter((i) => repaired.includes(i.key)).length;
+  const tickAllRep = () => !locked && setRepaired(workItems.map((i) => i.key));
   const toggleRep = (k) => !locked && setRepaired((c) => (c.includes(k) ? c.filter((x) => x !== k) : [...c, k]));
   const payload = () => ({ jobId, checks, trialNeeded, trialPerson, jobCardNote, repairChecks: repaired });
   const fail = (ex, fb) => Swal.fire({ title: "Please check", text: ex?.data?.message || fb, icon: "error", confirmButtonColor: "#111" });
@@ -78,7 +79,12 @@ export default function TeamInspectionModal({ jobId, onHide, onSaved }) {
   const workCard = () => (
     <div className="ti-card">
       <div className="ti-title"><Icon icon="mdi:wrench-check-outline" width="20" height="20" /> Faults &amp; approved repairs
-        {workItems.length > 0 && <span className="ms-auto small fw-semibold text-dark" style={{ letterSpacing: 0, textTransform: "none" }}>{workDone} / {workItems.length} repaired</span>}
+        {workItems.length > 0 && (
+          <span className="ms-auto d-flex align-items-center gap-2 small fw-semibold text-dark" style={{ letterSpacing: 0, textTransform: "none" }}>
+            {workDone} / {workItems.length} repaired
+            {!locked && workDone < workItems.length && <Button size="sm" variant="outline-dark" onClick={tickAllRep}>Tick all</Button>}
+          </span>
+        )}
       </div>
       {work.map((g) => (
         <div key={g.key} className="tw-group">

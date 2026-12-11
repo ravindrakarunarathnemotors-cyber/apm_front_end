@@ -6,6 +6,7 @@ import { Icon } from "@iconify/react";
 import Swal from "sweetalert2";
 import { printHtml, printHtmlInFrame, savePdf } from "./estimatePdf";
 import { useSaveTaxDetailsMutation } from "./taxDetailsApi";
+import { useRestoreInvoiceLinesMutation, useRemoveEstimateLineMutation } from "./invoiceLinesApi";
 import ReturnModal from "./ReturnModal";
 import ItemFinder from "./ItemFinder";   // search the spare parts / repairs when adding an item
 import { useGetBankAccountOptionsQuery } from "./bankAccountApi";   // Finance > Bank Accounts: the account a payment is credited to
@@ -562,6 +563,10 @@ function TaxDetailsCard({ jobId, inv, job, disabled }) {
   );
 }
 
+// the view-only invoice is the printed A4 document: shrink it to the width of the window (a tablet / a narrow modal showed it cut off and made the reader scroll sideways)
+const FIT_SCRIPT = `<script>(function(){function fit(){var b=document.body,w=document.documentElement.clientWidth;b.style.zoom="";var d=Math.max(b.scrollWidth,document.documentElement.scrollWidth);if(d>w+2)b.style.zoom=String(Math.max(0.3,(w-2)/d));}window.addEventListener("load",fit);window.addEventListener("resize",fit);setTimeout(fit,50);})();<\/script>`;
+const fitDoc = (h) => (typeof h === "string" ? (h.includes("</body>") ? h.replace("</body>", `${FIT_SCRIPT}</body>`) : h + FIT_SCRIPT) : h);
+
 export default function InvoiceModal({ jobId, onHide, editable = false, onOpenInvoice }) {
   const [poll, setPoll] = useState(0);
   const tries = useRef(0);
@@ -573,6 +578,24 @@ export default function InvoiceModal({ jobId, onHide, editable = false, onOpenIn
   const [update, { isLoading: updating }] = useUpdateInvoiceMutation();
   const [addLine, { isLoading: addingLine }] = useAddInvoiceLineMutation();
   const [delLine] = useDeleteInvoiceLineMutation();
+  const [restoreLines] = useRestoreInvoiceLinesMutation();
+  const [removeEstLine] = useRemoveEstimateLineMutation();
+  // an item of the approved estimate is removed after a question (it stays out until "Restore"); an item added here goes at once
+  const removeLine = async (l) => {
+    if (l.source !== "MANUAL") {
+      const c = await Swal.fire({
+        title: "Remove this item?", html: `${esc(l.description)} · ${money(l.amount)}<br/><small>It comes from the approved estimate and will not come back when the invoice is refreshed.</small>`,
+        input: "textarea", inputLabel: "Reason (required)", inputPlaceholder: "Why is this item removed?", inputAttributes: { maxlength: 300 },
+        icon: "warning", showCancelButton: true, confirmButtonText: "Remove", cancelButtonText: "Keep",
+        inputValidator: (v) => (String(v || "").trim().length < 3 ? "Enter the reason" : undefined),
+      });
+      if (!c.isConfirmed) return;
+      try { await removeEstLine({ jobId, lineId: l.id, reason: String(c.value).trim() }).unwrap(); } catch (ex) { fail(ex, "Could not remove the item."); }
+      return;
+    }
+    try { await delLine({ jobId, lineId: l.id }).unwrap(); } catch (ex) { fail(ex, "Could not remove the item."); }
+  };
+  const restoreRemoved = async () => { try { await restoreLines({ jobId }).unwrap(); } catch (ex) { fail(ex, "Could not restore the items."); } };
   const [addPay, { isLoading: paying }] = useAddInvoicePaymentMutation();
   const [voidPay] = useVoidInvoicePaymentMutation();
   const [setLineDisc] = useSetInvoiceLineDiscountMutation();
@@ -709,7 +732,7 @@ ${(inv.doc?.terms || []).length ? `<div class="terms keep"><div style="font-size
         <>
           {data.viewedJobId !== data.rootJobId && <Alert variant="info" className="py-2 small">This is the invoice of the main job {job.jobNo}. The transferred jobs use the same invoice.</Alert>}
           <div className="d-flex align-items-center gap-2 mb-2"><Badge bg={stTone} className="fs-6">{stLabel}</Badge><span className="small text-muted">Discount, VAT and payments are handled by the Account department.</span></div>
-          <iframe title="Invoice" srcDoc={html} style={{ width: "100%", height: "72vh", border: "1px solid #e3e3e6", borderRadius: 12, background: "#fff" }} />
+          <iframe title="Invoice" srcDoc={fitDoc(html)} style={{ width: "100%", height: "calc(100vh - 230px)", minHeight: 420, border: "1px solid #e3e3e6", borderRadius: 12, background: "#fff" }} />
         </>
       );
     }
@@ -755,10 +778,11 @@ ${(inv.doc?.terms || []).length ? `<div class="terms keep"><div style="font-size
                       <DiscountBox compact mode={l.discMode} value={l.discValue} base={l.amount} disabled={cancelled || !canDisc} onLive={(m, v) => setLiveLine((x) => ({ ...x, [l.id]: { mode: m, value: v } }))} onSave={(m, v) => saveLineDisc(l, m, v)} />
                     </span>
                     <span className="r iv-amt" data-l="Amount">{money(l.net ?? l.amount)}{l.discAmount > 0 && <small>was {money(l.amount)}</small>}</span>
-                    <span className="iv-x">{l.source === "MANUAL" && !cancelled && canEdit && <button type="button" aria-label="Remove this item" title="Remove" onClick={() => delLine({ jobId, lineId: l.id })}><Icon icon="mdi:trash-can-outline" width="18" height="18" /></button>}</span>
+                    <span className="iv-x">{!cancelled && canEdit && (l.source === "MANUAL" || perm.removeEstimate === true) && <button type="button" aria-label="Remove this item" title="Remove" onClick={() => removeLine(l)}><Icon icon="mdi:trash-can-outline" width="18" height="18" /></button>}</span>
                   </div>
                 ))}
                 {paidLock && <div className="iv-muted sm" style={{ padding: "10px 4px" }}><Icon icon="mdi:lock-outline" width="15" height="15" /> Paid in full: the invoice is locked.</div>}
+                {!cancelled && canEdit && perm.removeEstimate === true && inv.removedLines > 0 && <div className="sm" style={{ padding: "6px 4px 0" }}>{inv.removedLines} estimate item{inv.removedLines > 1 ? "s were" : " was"} removed from this invoice. <button type="button" className="btn btn-link btn-sm p-0 align-baseline" onClick={restoreRemoved}>Restore</button></div>}
                 {!cancelled && canEdit && (
                   <form className="iv-add" onSubmit={(e) => { e.preventDefault(); submitLine(); }}>
                     <Icon icon="mdi:plus-circle-outline" width="20" height="20" className="iv-add-ic" />
@@ -894,7 +918,7 @@ ${(inv.doc?.terms || []).length ? `<div class="terms keep"><div style="font-size
   };
 
   return (
-    <Modal show onHide={onHide} fullscreen={editable ? true : "md-down"} size="xl" centered={!editable} scrollable backdrop="static" enforceFocus={false} backdropClassName="iv-blur" dialogClassName={`iv-modal ${editable ? "iv-full" : ""}`}>
+    <Modal show onHide={onHide} fullscreen={editable ? true : "lg-down"} size="xl" centered={!editable} scrollable backdrop="static" enforceFocus={false} backdropClassName="iv-blur" dialogClassName={`iv-modal ${editable ? "iv-full" : ""}`}>
       <style>{CSS}</style>
       <header className="iv-bar">
         <div className="iv-bar-l">

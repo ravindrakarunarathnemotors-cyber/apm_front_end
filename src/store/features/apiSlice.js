@@ -139,6 +139,7 @@ export const apiSlice = createApi({
         method: 'POST',
         body: newUser,
       }),
+      invalidatesTags: ['Employees'],   // the employee now has an account: leaves the "Employee" dropdown
     }),
     addRole: builder.mutation({
       query: (newRole) => ({
@@ -826,6 +827,12 @@ export const apiSlice = createApi({
       providesTags: ["Employees"],
     }),
 
+    // Add New User: the working employees that have no user account yet
+    GetEmployeesForUser: builder.query({
+      query: () => `/hrm/employees-for-user`,
+      providesTags: ["Employees"],
+    }),
+
     // HR: dropdowns of the Add employee form (designations, departments, branches, roles, reporting persons)
     GetEmployeeFormOptions: builder.query({
       query: () => `/hrm/employee-form-options`,
@@ -1299,6 +1306,7 @@ export const {
   useUpdateComplaintOptionMutation,
   useRemoveComplaintOptionMutation,
   useGetEmployeesQuery,
+  useGetEmployeesForUserQuery,
   useGetEmployeeFormOptionsQuery,
   useAddEmployeeMutation,
   useUpdateEmployeeMutation,

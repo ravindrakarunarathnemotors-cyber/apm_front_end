@@ -209,7 +209,21 @@ export default function SparePartsModal({ jobId, onHide, onSaved }) {
   };
 
   // "Upload to ERP System" + link to the Inventory & Spare Parts
+  // a quotation request that was typed but not added (the "Add request" button was not pressed) would be missing from what is sent
+  const draftQuote = () => (quote.description.trim() || quote.photoUrl ? quote : null);
+  const warnDraftQuote = async () => {
+    const q = draftQuote();
+    if (!q) return false;
+    await Swal.fire({
+      title: "Press \"Add request\" first",
+      html: `<div style="font-size:.95rem">You typed a quotation request${q.description.trim() ? ` (<b>${esc(q.description.trim().slice(0, 80))}</b>)` : ""} but did not add it, so it is <b>not</b> in the list.<br/>Press <b>Add request</b> to add it (or clear the box), then send.</div>`,
+      icon: "warning", confirmButtonText: "OK",
+    });
+    return true;
+  };
+
   const send = async () => {
+    if (await warnDraftQuote()) return;
     try {
       await sendLink(jobId).unwrap();
       await Swal.fire({
@@ -453,7 +467,7 @@ var im=document.images[0];if(!im||im.complete){setTimeout(go,150)}else{im.onload
                       {quote.photoUrl && <img src={quote.photoUrl} alt="" style={{ height: 38, borderRadius: 4 }} />}
                     </div>
                     <div className="col-md-6"><FormControl as="textarea" rows={2} size="sm" maxLength={1000} placeholder="Add description" value={quote.description} onChange={(e) => setQuote({ ...quote, description: e.target.value })} /></div>
-                    <div className="col-md-2 d-grid"><Button size="sm" disabled={quoting} onClick={addQuoteReq}><Icon icon="mdi:plus" width="16" height="16" /> Add request</Button></div>
+                    <div className="col-md-2 d-grid"><Button size="sm" variant={draftQuote() ? "warning" : "primary"} disabled={quoting} onClick={addQuoteReq}><Icon icon="mdi:plus" width="16" height="16" /> Add request</Button>{draftQuote() && <small className="text-warning-emphasis mt-1" style={{ fontSize: ".72rem", lineHeight: 1.2 }}>Not added yet - press Add request</small>}</div>
                   </div>
                 )}
                 {data.quotes.length === 0 ? <div className="small text-muted">No quotation requests.</div> : data.quotes.map((q) => (
