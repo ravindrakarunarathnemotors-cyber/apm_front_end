@@ -692,7 +692,7 @@ ${taxInv ? taxInvoiceHtml({
 <div class="bar"></div>
 ${inv.status === "PAID" ? `<div class="wm">PAID</div>` : ""}
 <table class="parties"><tr><td><div class="box"><h3>Bill to</h3><div class="v">${esc(job.customerName)}${job.contactNumber ? ` <span class="s">&middot; ${esc(job.contactNumber)}</span>` : ""}</div></div></td>
-<td><div class="box"><h3>Vehicle &amp; job</h3><div class="v">${esc(job.regNo)} <span class="s">&middot; Job ${esc(job.jobNo)}${job.departmentName ? ` &middot; ${esc(job.departmentName)} Department` : ""}</span></div></div></td></tr></table>
+<td><div class="box"><h3>Vehicle &amp; job</h3><div class="v">${esc(job.regNo)} <span class="s">&middot; Job ${esc(job.jobNo)}${job.departmentName ? ` &middot; ${esc(job.departmentName)} Department` : ""}</span>${(data.linkedJobs || []).length ? `<div class="s">Linked jobs: ${esc(data.linkedJobs.map((l) => `${l.jobNo}${l.department ? ` (${l.department})` : ""}`).join(", "))}</div>` : ""}</div></div></td></tr></table>
 <table class="items"><thead><tr><th class="c">#</th><th>Description</th><th class="r">Qty</th><th class="r">Unit price</th>${hasDisc ? `<th class="r">Discount</th>` : ""}<th class="r">Amount</th></tr></thead><tbody>
 ${groupedRows(lines, (l, n) => `<tr><td class="c">${n + 1}</td><td>${esc(l.description)}</td><td class="r">${l.qty}</td><td class="r">${money(l.unitPrice)}</td>${hasDisc ? `<td class="r">${l.discAmount > 0 ? `- ${money(l.discAmount)}<span style="font-size:10px;color:#777"> (${l.discMode === "PERCENT" ? `${l.discValue}%` : "LKR"})</span>` : "-"}</td>` : ""}<td class="r"><b>${money(l.net ?? l.amount)}</b></td></tr>`, hasDisc ? 6 : 5, money)}
 </tbody></table>
@@ -730,7 +730,8 @@ ${(inv.doc?.terms || []).length ? `<div class="terms keep"><div style="font-size
     if (!editable) {
       return (
         <>
-          {data.viewedJobId !== data.rootJobId && <Alert variant="info" className="py-2 small">This is the invoice of the main job {job.jobNo}. The transferred jobs use the same invoice.</Alert>}
+          {data.viewedJobId !== data.rootJobId && <Alert variant="info" className="py-2 small">This is the invoice of the main job {job.jobNo}. The transferred jobs use the same invoice, with their charges added.</Alert>}
+          {data.linkedJobs?.length > 0 && <div className="small text-muted mb-2">Linked jobs: {data.linkedJobs.map((l) => `${l.jobNo}${l.department ? ` (${l.department})` : ""}`).join(", ")}</div>}
           <div className="d-flex align-items-center gap-2 mb-2"><Badge bg={stTone} className="fs-6">{stLabel}</Badge><span className="small text-muted">Discount, VAT and payments are handled by the Account department.</span></div>
           <iframe title="Invoice" srcDoc={fitDoc(html)} style={{ width: "100%", height: "calc(100vh - 230px)", minHeight: 420, border: "1px solid #e3e3e6", borderRadius: 12, background: "#fff" }} />
         </>
@@ -742,7 +743,7 @@ ${(inv.doc?.terms || []).length ? `<div class="terms keep"><div style="font-size
     const issued = new Date(inv.createdAt).toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" });
     return (
       <div className="iv-app">
-        {data.viewedJobId !== data.rootJobId && <Alert variant="info" className="py-2 small mb-3">This is the invoice of the main job {job.jobNo}. The transferred jobs use the same invoice.</Alert>}
+        {data.viewedJobId !== data.rootJobId && <Alert variant="info" className="py-2 small mb-3">This is the invoice of the main job {job.jobNo}. The transferred jobs use the same invoice, with their charges added.</Alert>}
         <div className="iv-layout">
           {/* ============ the invoice (left) ============ */}
           <main className="iv-main">
@@ -755,6 +756,7 @@ ${(inv.doc?.terms || []).length ? `<div class="terms keep"><div style="font-size
                 <div className="iv-paper-meta">
                   <div><span>Issued</span><b>{issued}</b></div>
                   <div><span>Job</span><b>{job.jobNo}</b></div>
+                  {data.linkedJobs?.length > 0 && <div><span>Linked jobs</span><b>{data.linkedJobs.map((l) => `${l.jobNo}${l.department ? ` (${l.department})` : ""}`).join(", ")}</b></div>}
                   <div><span>Status</span><b><span className={`iv-pill ${inv.status.toLowerCase()}`}>{stLabel}</span></b></div>
                 </div>
               </header>

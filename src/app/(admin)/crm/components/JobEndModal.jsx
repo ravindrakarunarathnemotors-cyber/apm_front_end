@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Alert, Badge, Button, Modal, Spinner } from "react-bootstrap";
 import { Icon } from "@iconify/react";
 import Swal from "sweetalert2";
@@ -8,8 +8,8 @@ import JobDetailsModal from "./JobDetailsModal";
 import { useConfirmJobCardCopyMutation, useEndJobMutation, useGetJobEndQuery } from "./jobEndApi";
 
 // Job Completed / Copy job card to Account Department (the stage after "Transfer to Other Departments").
-//   1) Are you sure that you want to end this job?  Yes -> Job Completed
-//   2) Are you sure that you need to copy the job card to the Account Department? (check the soft copy before sending it)  Yes -> Confirmed
+// ONE button: "End job & send to Accounts" -> the job is completed AND the job card is copied to the Account Department (the soft copy can be checked first with "View job card").
+// If the job was ended earlier but the job card was not sent (older flow / a failed send), the job card is sent automatically when this window opens (no extra button).
 // Props: jobId, onHide, onSaved?({ jobId, stageCompleted })
 export default function JobEndModal({ jobId, onHide, onSaved }) {
   const { data, isLoading, isError, error: loadError } = useGetJobEndQuery(jobId, { skip: !jobId, refetchOnMountOrArgChange: true });
@@ -22,21 +22,37 @@ export default function JobEndModal({ jobId, onHide, onSaved }) {
   const copied = Boolean(data?.header?.copiedAt);
   const fail = (ex, fb) => Swal.fire({ title: "Please check", text: ex?.data?.message || fb, icon: "error", confirmButtonColor: "#111" });
 
-  const doEnd = async () => {
-    const c = await Swal.fire({ title: "End this job?", text: "All the work is finished. The job will be marked as completed.", icon: "question", showCancelButton: true, confirmButtonText: "End job", confirmButtonColor: "#15803d", cancelButtonText: "Not yet" });
-    if (!c.isConfirmed) return;
-    try { await endJob(jobId).unwrap(); } catch (ex) { fail(ex, "Could not end the job."); }
+  const [sendError, setSendError] = useState("");
+  const autoRef = useRef(false);
+  const finishSend = async () => {
+    const r = await confirmCopy(jobId).unwrap();
+    await Swal.fire({ title: "Done", text: "The job is completed and the job card is sent to the Account Department.", icon: "success", timer: 1800, showConfirmButton: false });
+    onSaved?.({ jobId, stageCompleted: Boolean(r.stageCompleted) });
+    onHide();
   };
-  const doSend = async () => {
-    const c = await Swal.fire({ title: "Send the job card to Accounts?", text: "Please check the soft copy first. Once sent, it cannot be undone.", icon: "question", showCancelButton: true, confirmButtonText: "Send", confirmButtonColor: "#15803d", cancelButtonText: "Cancel" });
+  // one click: end the job, then send the job card
+  const doEndAndSend = async () => {
+    const c = await Swal.fire({ title: "End the job and send the job card?", text: "All the work is finished. The job will be marked as completed and the job card will be sent to the Account Department. Please check the soft copy first. This cannot be undone.", icon: "question", showCancelButton: true, confirmButtonText: "End & send", confirmButtonColor: "#15803d", cancelButtonText: "Not yet" });
     if (!c.isConfirmed) return;
-    try {
-      const r = await confirmCopy(jobId).unwrap();
-      await Swal.fire({ title: "Sent", text: "The job card is copied to the Account Department.", icon: "success", timer: 1800, showConfirmButton: false });
-      onSaved?.({ jobId, stageCompleted: Boolean(r.stageCompleted) });
-      onHide();
-    } catch (ex) { fail(ex, "Could not send the job card."); }
+    if (!ended) {
+      try { await endJob(jobId).unwrap(); } catch (ex) { return fail(ex, "Could not end the job."); }
+    }
+    autoRef.current = true;
+    try { await finishSend(); } catch (ex) { setSendError(ex?.data?.message || "Could not send the job card."); }
   };
+
+  // job already ended but the job card not sent yet -> send it now, by itself
+  useEffect(() => {
+    if (!data || autoRef.current) return;
+    if (data.header?.endedAt && !data.header?.copiedAt && data.canRecord) {
+      autoRef.current = true;
+      setSendError("");
+      finishSend().catch((ex) => setSendError(ex?.data?.message || "Could not send the job card."));
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [data]);
+
+  const retrySend = () => { setSendError(""); finishSend().catch((ex) => setSendError(ex?.data?.message || "Could not send the job card.")); };
 
   const body = () => {
     if (isLoading) return <div className="text-center py-5"><Spinner /></div>;
@@ -52,33 +68,36 @@ export default function JobEndModal({ jobId, onHide, onSaved }) {
         </div>
         {!copied && !data.canRecord && <Alert variant="info">This job has not reached this stage yet.</Alert>}
 
-        <div className={`je-step ${ended ? "ok" : "now"}`}>
-          <div className="je-num">{ended ? <Icon icon="mdi:check" width="20" height="20" /> : 1}</div>
+        <div className={`je-step ${copied ? "ok" : "now"}`}>
+          <div className="je-num">{copied ? <Icon icon="mdi:check" width="20" height="20" /> : <Icon icon="mdi:flag-checkered" width="20" height="20" />}</div>
           <div className="je-main">
-            <div className="je-h">End this job</div>
-            {ended ? (
-              <div className="je-sub text-success fw-semibold">Job completed · {new Date(data.header.endedAt).toLocaleString()}{data.header.endedByName ? ` · ${data.header.endedByName}` : ""}</div>
-            ) : (
-              <>
-                <div className="je-sub">All the work is finished and checked.</div>
-                <Button variant="dark" disabled={locked || ending} onClick={doEnd}>{ending ? <Spinner size="sm" /> : <Icon icon="mdi:flag-checkered" />} End job</Button>
-              </>
-            )}
-          </div>
-        </div>
-
-        <div className={`je-step ${copied ? "ok" : ended ? "now" : "wait"}`}>
-          <div className="je-num">{copied ? <Icon icon="mdi:check" width="20" height="20" /> : 2}</div>
-          <div className="je-main">
-            <div className="je-h">Send the job card to the Account Department</div>
+            <div className="je-h">{copied ? "Job completed and job card sent" : "End this job and send the job card to the Account Department"}</div>
             {copied ? (
-              <div className="je-sub text-success fw-semibold">Sent · {new Date(data.header.copiedAt).toLocaleString()}{data.header.copiedByName ? ` · ${data.header.copiedByName}` : ""}</div>
+              <div className="je-sub text-success fw-semibold mb-0">
+                Job completed · {new Date(data.header.endedAt).toLocaleString()}{data.header.endedByName ? ` · ${data.header.endedByName}` : ""}
+                <br />Sent to Accounts · {new Date(data.header.copiedAt).toLocaleString()}{data.header.copiedByName ? ` · ${data.header.copiedByName}` : ""}
+              </div>
             ) : (
               <>
-                <div className="je-sub">{ended ? "Check the soft copy, then send it." : "Available after the job is ended."}</div>
+                <div className="je-sub">
+                  {ended
+                    ? "The job is already completed. The job card is being sent to the Account Department."
+                    : "All the work is finished and checked. Check the soft copy first, then end the job. The job card is sent to the Account Department at the same time."}
+                </div>
+                {sendError && (
+                  <Alert variant="danger" className="py-2 d-flex align-items-center gap-2">
+                    <span className="flex-fill">{sendError}</span>
+                    <Button size="sm" variant="outline-dark" disabled={confirming} onClick={retrySend}>Try again</Button>
+                  </Alert>
+                )}
                 <div className="d-flex gap-2 flex-wrap">
-                  <Button variant="outline-dark" disabled={!ended} onClick={() => setViewCard(true)}><Icon icon="mdi:eye-outline" /> View job card</Button>
-                  <Button variant="dark" disabled={!ended || locked || confirming} onClick={doSend}>{confirming ? <Spinner size="sm" /> : <Icon icon="mdi:file-send-outline" />} Send to Accounts</Button>
+                  <Button variant="outline-dark" onClick={() => setViewCard(true)}><Icon icon="mdi:eye-outline" /> View job card</Button>
+                  {!ended && (
+                    <Button variant="dark" disabled={locked || ending || confirming} onClick={doEndAndSend}>
+                      {ending || confirming ? <Spinner size="sm" /> : <Icon icon="mdi:flag-checkered" />} End job
+                    </Button>
+                  )}
+                  {ended && !sendError && <span className="d-inline-flex align-items-center gap-2 text-muted"><Spinner size="sm" /> Sending…</span>}
                 </div>
               </>
             )}

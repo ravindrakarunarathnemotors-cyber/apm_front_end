@@ -110,7 +110,7 @@ export default function SalesInvoicePage() {
                   <tr key={r.id} onClick={() => setOpenJob(r.ref)}>
                     <td className="fw-semibold">{r.invoiceNo}</td>
                     <td>{day(r.createdAt)}</td>
-                    <td>{r.isSale ? <span className="badge bg-secondary">Counter sale</span> : <>{r.jobNo}{r.isCancelFee && <div><span className="si-lock"><Icon icon="mdi:cancel" width="12" height="12" /> Cancellation fee</span></div>}</>}</td>
+                    <td>{r.isSale ? <span className="badge bg-secondary">Counter sale</span> : <>{r.jobNo}{(r.linkedJobs || []).map((l) => <div key={l.jobNo} className="small text-muted" title="Transferred job (same invoice)"><Icon icon="mdi:link-variant" width="12" height="12" /> {l.jobNo}{l.department ? ` (${l.department})` : ""}</div>)}{r.isCancelFee && <div><span className="si-lock"><Icon icon="mdi:cancel" width="12" height="12" /> Cancellation fee</span></div>}</>}</td>
                     <td><span className="si-plate">{r.regNo || "-"}</span></td>
                     <td style={{ maxWidth: 220 }} className="text-truncate">{r.customerName || "-"}</td>
                     <td className="text-end">{money(r.total)}</td>

@@ -285,12 +285,15 @@ function InternalForm({ data, onHide, onSaved }) {
         .jc-title { font-weight: 800; letter-spacing: .04em; text-transform: uppercase; font-size: .85rem; color: #111; display: flex; align-items: center; gap: 8px; }
         .jc-title svg { color: #c8102e; }
         .jc-group { font-weight: 700; font-size: .78rem; text-transform: uppercase; color: #6b7280; letter-spacing: .05em; margin: 12px 0 6px; }
-        .jc-row { display: flex; align-items: center; gap: 12px; width: 100%; text-align: left; min-height: 52px; padding: 8px 14px; margin-bottom: 8px; border: 2px solid #e3e3e6; border-radius: 12px; background: #fff; transition: all .12s; }
+        .jc-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+        @media (max-width: 991.98px) { .jc-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+        @media (max-width: 575.98px) { .jc-grid { grid-template-columns: 1fr; } }
+        .jc-row { display: flex; align-items: center; gap: 10px; width: 100%; text-align: left; min-height: 52px; padding: 8px 12px; margin-bottom: 0; border: 2px solid #e3e3e6; border-radius: 12px; background: #fff; transition: all .12s; }
         .jc-row:hover:not(:disabled) { border-color: #111; }
         .jc-row.on { border-color: #16a34a; background: #f0fdf4; }
         .jc-box { width: 26px; height: 26px; border-radius: 8px; border: 2px solid #9ca3af; display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; color: #fff; }
         .jc-row.on .jc-box { background: #16a34a; border-color: #16a34a; }
-        .jc-label { font-weight: 600; color: #111; flex: 1; }
+        .jc-label { font-weight: 600; color: #111; flex: 1; min-width: 0; overflow-wrap: anywhere; line-height: 1.25; }
         .jc-full { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 16px; border-radius: 12px; border: 2px solid #e3e3e6; background: #fafafa; }
         .jc-full.on { border-color: #16a34a; background: #f0fdf4; }
         .tc-yn { display: flex; gap: 10px; }
@@ -336,6 +339,7 @@ function InternalForm({ data, onHide, onSaved }) {
           {groupItems(items).map((g) => (
             <div key={g.name || "_"}>
               {g.name && <div className="jc-group">{g.name}</div>}
+              <div className="jc-grid">
               {g.items.map((i) => {
                 const on = checked.includes(i.id);
                 return (
@@ -345,6 +349,7 @@ function InternalForm({ data, onHide, onSaved }) {
                   </button>
                 );
               })}
+              </div>
             </div>
           ))}
         </div>
@@ -408,7 +413,7 @@ export default function WashInternalInspectionModal({ jobId, onHide, onSaved }) 
   return (
     <Modal show={Boolean(jobId)} onHide={onHide} size="xl" fullscreen="xl-down" scrollable centered backdrop="static" dialogClassName="cm-modal">
       <style>{`
-        @media (min-width: 992px) { .modal-dialog.cm-modal { --bs-modal-width: 860px; } }
+        @media (min-width: 992px) { .modal-dialog.cm-modal { --bs-modal-width: 1040px; } }
         .cm-modal .modal-content { border: 0; border-radius: 18px; overflow: hidden; box-shadow: 0 24px 60px -18px rgba(0,0,0,.6); }
         .cm-modal .cm-head { background: linear-gradient(135deg,#0a0a0a 0%,#7a0a14 55%,#c8102e 100%); color: #fff; border: 0; padding: 16px 22px; }
         .cm-modal .modal-body { background: #f6f6f7 !important; padding: 18px 22px; }

@@ -19,6 +19,7 @@ import SparePartsSections from "./SparePartsSections";
 import InvoiceModal from "./InvoiceModal";
 import { useSetJobSpareMarkupMutation } from "./priceAdjustmentApi";
 import { useLazyGetInspectionHistoryQuery } from "./inspectionHistoryApi";
+import InspectionSheetModal from "./InspectionSheetModal";   // "Create inspection sheet" (fluid + key inspections, print / PDF)
 import { useSetJobMarkupMutation, useSetRepairWarrantyMutation, useUpdateRepairQtyMutation, useSetRepairLineMarkupMutation } from "./inspectionQtyApi";
 
 // Mechanical Stage 7 · Vehicle Job Inspection
@@ -407,9 +408,9 @@ export default function VehicleJobInspectionModal({ jobId, onHide, onSaved }) {
   const [faults, setFaults] = useState([""]);
   const [identified, setIdentified] = useState([""]);
   const [roots, setRoots] = useState([""]);
-  const [previousRepair, setPreviousRepair] = useState(false);
-  const [newRepair, setNewRepair] = useState(true);
-  const [warranty, setWarranty] = useState(false);
+  const [previousRepair, setPreviousRepair] = useState(null);
+  const [newRepair, setNewRepair] = useState(null);
+  const [warranty, setWarranty] = useState(null);
   const [historyRemarks, setHistoryRemarks] = useState("");
   // earlier jobs of this vehicle: loaded from the server only when "Related to a previous repair?" is Yes, 3 at a time
   const [loadHistory] = useLazyGetInspectionHistoryQuery();
@@ -433,6 +434,7 @@ export default function VehicleJobInspectionModal({ jobId, onHide, onSaved }) {
     .map((e) => ({ key: e.dbId, name: e.name, no: e.id, designation: e.designation }))
     .sort((a, b) => (/mechanic/i.test(b.designation || "") - /mechanic/i.test(a.designation || "")) || String(a.name).localeCompare(String(b.name)));
   const [signature, setSignature] = useState(""); // PNG data URL of the drawn signature
+  const [showSheet, setShowSheet] = useState(false);   // inspection sheet window
   const [showMain, setShowMain] = useState(false);
   const [showSub, setShowSub] = useState(false);
   // spare parts are recorded in this window too (departments with a spare parts stage right after the inspection)
@@ -467,9 +469,9 @@ export default function VehicleJobInspectionModal({ jobId, onHide, onSaved }) {
     setFaults(data.faults?.length ? data.faults : [""]);
     setIdentified(data.identifiedFaults?.length ? data.identifiedFaults : [""]);
     setRoots(data.rootCauses?.length ? data.rootCauses : [""]);
-    setPreviousRepair(i?.previousRepair ?? false);   // default: No
-    setNewRepair(i?.newRepair ?? true);              // default: Yes
-    setWarranty(i?.warranty ?? false);                // default: No
+    setPreviousRepair(i?.previousRepair ?? null);
+    setNewRepair(i?.newRepair ?? null);
+    setWarranty(i?.warranty ?? null);
     setHistoryRemarks(i?.historyRemarks || "");
     setRepairTypes(i?.repairTypes || []);
     // saved types that are not from the complaint stage come back as extra parents
@@ -810,6 +812,11 @@ export default function VehicleJobInspectionModal({ jobId, onHide, onSaved }) {
             {job && <span className="fw-normal" style={{ color: "rgba(255,255,255,.75)" }}>{` / ${job.departmentName} Department`}</span>}
           </span>
         </Modal.Title>
+        {job && (
+          <Button size="sm" variant="light" className="ms-auto me-3 d-inline-flex align-items-center gap-2 fw-bold text-uppercase" style={{ borderRadius: 10, letterSpacing: ".04em" }} onClick={() => setShowSheet(true)}>
+            <Icon icon="mdi:clipboard-list-outline" width="18" height="18" /> Create inspection sheet
+          </Button>
+        )}
       </Modal.Header>
       <Modal.Body style={{ backgroundColor: "#f4f5f7" }}>
         {isLoading && <div className="text-center py-5"><Spinner /></div>}
@@ -1183,6 +1190,7 @@ export default function VehicleJobInspectionModal({ jobId, onHide, onSaved }) {
         )}
       </Modal.Footer>
     </Modal>
+      {showSheet && <InspectionSheetModal jobId={jobId} onHide={() => setShowSheet(false)} />}
       {invoiceJobId && <InvoiceModal key={`inv${invoiceJobId}`} jobId={invoiceJobId} onHide={() => setInvoiceJobId(null)} />}
     </>
   );

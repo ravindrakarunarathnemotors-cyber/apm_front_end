@@ -143,6 +143,8 @@ export default function TeamInspectionModal({ jobId, onHide, onSaved }) {
 
         {group("Team Inspection Sheet", "mdi:clipboard-check-outline", data.sheet)}
 
+        {group("Housekeeping & FOD", "mdi:broom", data.housekeeping)}
+
         <div className="ti-card">
           <div className="ti-title"><Icon icon="mdi:car-wrench" width="20" height="20" /> Job card and trial</div>
           <Form.Label className="small fw-semibold mb-1">Job card detail</Form.Label>
@@ -157,8 +159,6 @@ export default function TeamInspectionModal({ jobId, onHide, onSaved }) {
             <Form.Control className="mt-2" disabled={locked} value={trialPerson} onChange={(e) => setTrialPerson(e.target.value)} placeholder="Responsible person for the trial" maxLength={120} />
           )}
         </div>
-
-        {group("Housekeeping & FOD", "mdi:broom", data.housekeeping)}
       </>
     );
   };

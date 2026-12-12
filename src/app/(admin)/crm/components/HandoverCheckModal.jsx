@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { Alert, Button, Form, Modal, ProgressBar, Spinner } from "react-bootstrap";
 import { Icon } from "@iconify/react";
 import Swal from "sweetalert2";
+import InspectionSheetModal from "./InspectionSheetModal"; // Vehicle Inspection Sheet (can be updated from here, in every department)
 import { useCompleteHandoverCheckMutation, useGetHandoverCheckQuery, useSaveHandoverCheckMutation } from "./handoverCheckApi";
 
 // Handover readiness (the stage after "Job Completed"): b. property, c. keys, d. customer awareness,
@@ -16,6 +17,7 @@ export default function HandoverCheckModal({ jobId, onHide, onSaved }) {
   const [ans, setAns] = useState({});   // { B: "YES" | "NO" }
   const [answer, setAnswer] = useState(null);   // "YES" | "RECHECK"
   const [note, setNote] = useState("");
+  const [sheetOpen, setSheetOpen] = useState(false);   // Vehicle Inspection Sheet window
   const loaded = useRef(false);
 
   useEffect(() => {
@@ -90,6 +92,14 @@ export default function HandoverCheckModal({ jobId, onHide, onSaved }) {
         {done && <Alert variant="success" className="d-flex align-items-center gap-2"><Icon icon="mdi:check-decagram" width="24" height="24" /> Handover Readiness completed · {new Date(data.header.completedAt).toLocaleString()}</Alert>}
         {!done && !data.canRecord && <Alert variant="info">This job has not reached this stage yet.</Alert>}
         {invoiceCard(data.invoice)}
+        <div className="hc-sheet">
+          <span className="hc-sheet-ic"><Icon icon="mdi:clipboard-list-outline" width="26" height="26" /></span>
+          <div className="hc-sheet-tx">
+            <div className="hc-sheet-h">Vehicle Inspection Sheet <span className="hc-imp">Important</span></div>
+            <div className="small text-muted">Check the vehicle inspection sheet and update it before the vehicle is handed over.</div>
+          </div>
+          <Button variant="dark" className="hc-sheet-btn" onClick={() => setSheetOpen(true)}><Icon icon="mdi:pencil-outline" /> Open / update</Button>
+        </div>
         <div className="d-flex align-items-center gap-3 mb-3">
           <ProgressBar now={items.length ? (ticked / items.length) * 100 : 0} variant="success" style={{ flex: 1, height: 10 }} />
           <span className="small fw-semibold">{ticked} / {items.length} ready</span>
@@ -126,6 +136,7 @@ export default function HandoverCheckModal({ jobId, onHide, onSaved }) {
   };
 
   return (
+    <>
     <Modal show onHide={onHide} size="lg" centered scrollable fullscreen="sm-down" backdrop="static" enforceFocus={false} backdropClassName="hc-blur" dialogClassName="hc-modal">
       <style>{`
         @media (min-width: 768px) { .modal-dialog.hc-modal { --bs-modal-width: 700px; } }
@@ -137,6 +148,12 @@ export default function HandoverCheckModal({ jobId, onHide, onSaved }) {
         .hc-modal .modal-footer { background: #f6f6f7; border-top: 1px solid #e3e3e6; }
         .hc-modal .modal-footer .btn { min-height: 44px; border-radius: 12px; padding: 0 22px; }
         .hc-job { display: flex; flex-wrap: wrap; gap: 28px; background: #fff; border: 1px solid #e3e3e6; border-left: 5px solid #c8102e; border-radius: 14px; padding: 12px 16px; margin-bottom: 14px; }
+        .hc-sheet { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; background: #fff; border: 2px solid #111; border-left-width: 8px; border-radius: 14px; padding: 14px 16px; margin-bottom: 14px; box-shadow: 0 4px 14px rgba(17,24,39,.12); }
+        .hc-sheet-ic { flex: none; width: 46px; height: 46px; border-radius: 12px; background: #111; color: #fff; display: flex; align-items: center; justify-content: center; }
+        .hc-sheet-tx { flex: 1; min-width: 200px; }
+        .hc-sheet-h { font-weight: 800; font-size: 1.05rem; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+        .hc-imp { font-size: .62rem; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; background: #111; color: #fff; padding: 2px 8px; border-radius: 999px; }
+        .hc-sheet-btn { min-height: 44px; border-radius: 12px; padding: 0 20px; font-weight: 600; }
         .hc-card { background: #fff; border: 1px solid #e3e3e6; border-radius: 14px; padding: 14px 16px; margin-bottom: 14px; }
         .hc-title { font-size: .8rem; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; color: #c8102e; margin-bottom: 10px; display: flex; align-items: center; gap: 8px; }
         .hc-row { display: flex; align-items: center; gap: 10px; padding: 10px 12px; margin-bottom: 6px; border: 1.5px solid #e5e7eb; border-radius: 12px; cursor: pointer; background: #fff; transition: all .15s; }
@@ -179,5 +196,7 @@ export default function HandoverCheckModal({ jobId, onHide, onSaved }) {
         )}
       </Modal.Footer>
     </Modal>
+    {sheetOpen && <InspectionSheetModal key={`sh${jobId}`} jobId={jobId} onHide={() => setSheetOpen(false)} />}
+    </>
   );
 }

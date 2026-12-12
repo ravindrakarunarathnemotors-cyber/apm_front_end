@@ -18,6 +18,9 @@ import SparePartsModal from "./SparePartsModal"; // Spare Part Review & Order: V
 import CustomerApprovalModal from "./CustomerApprovalModal"; // Customer Approval
 import InternalInspectionModal from "./InternalInspectionModal"; // Internal Inspection - 1
 import JobActivationModal from "./JobActivationModal"; // Job Activation
+import InspectionSheetModal from "./InspectionSheetModal"; // Inspection sheet (created in Vehicle Job Inspection)
+import JobReportsCell from "./JobReportsCell"; // "Reports" column
+import { useGetJobReportsQuery } from "./jobReportsApi";
 import InvoiceModal from "./InvoiceModal"; // Invoice + payments (created when the Customer Approval is completed)
 import FreeInspectionModal from "./FreeInspectionModal"; // Free Inspection Schedule (after Delivery Review)
 import DeliveryReviewModal from "./DeliveryReviewModal"; // Delivery Review (after Handover Readiness)
@@ -334,6 +337,7 @@ export default function DepartmentDashboard({ department }) {
   const [deliveryJobId, setDeliveryJobId] = useState(null);
   const [freeInspJobId, setFreeInspJobId] = useState(null);
   const [invoiceJobId, setInvoiceJobId] = useState(null);
+  const [sheetJobId, setSheetJobId] = useState(null);
   const [extraJobId, setExtraJobId] = useState(null);
   const [preEvJobId, setPreEvJobId] = useState(null); // stage 4 "Vehicle Evidence" (view / customer link)
   const [bayJobId, setBayJobId] = useState(null);
@@ -380,6 +384,8 @@ export default function DepartmentDashboard({ department }) {
   const jobs = pageData?.rows || []; // the jobs of the current page
   const bayIds = jobs.filter((j) => j.status === "IN_PROGRESS").map((j) => j.id).join(",");
   const { data: bayStatus } = useGetJobBayStatusQuery(bayIds, { skip: !bayIds, pollingInterval: 30000 });
+  const reportIds = jobs.map((j) => j.id).join(",");
+  const { data: reports } = useGetJobReportsQuery(reportIds, { skip: !reportIds });   // which reports exist for the jobs of this page
   const sz = pageData?.pageSize ?? PAGE_SIZE; // the page size the SERVER used
   const totalPages = Math.max(1, Math.ceil((pageData?.total || 0) / sz));
 
@@ -804,10 +810,11 @@ export default function DepartmentDashboard({ department }) {
                   <thead>
                     <tr>
                       <th style={{ width: 104 }}>Job</th>
-                      <th style={{ width: "24%" }}>Customer / Vehicle</th>
-                      <th style={{ width: "24%" }}>Stage</th>
-                      <th style={{ width: "15%" }}>Appointment</th>
-                      <th style={{ width: "16%" }}>Assigned to</th>
+                      <th style={{ width: "19%" }}>Customer / Vehicle</th>
+                      <th style={{ width: "19%" }}>Stage</th>
+                      <th style={{ width: "12%" }}>Appointment</th>
+                      <th style={{ width: "12%" }}>Assigned to</th>
+                      <th style={{ width: "16%" }}>Reports</th>
                       <th className="text-end">Action</th>
                     </tr>
                   </thead>
@@ -840,6 +847,7 @@ export default function DepartmentDashboard({ department }) {
                             <div className="d-flex align-items-start gap-1 mt-1 text-muted"><Icon icon="mdi:account-group-outline" width="15" height="15" className="mt-1 flex-shrink-0" /><span className="text-break">{[j.teamName, j.bayName].filter(Boolean).join(" · ")}</span></div>
                           )}
                         </td>
+                        <td><JobReportsCell rep={reports?.[j.id]} onSheet={(id) => setSheetJobId(id || j.id)} onInvoice={(id) => setInvoiceJobId(id || j.id)} /></td>
                         <td className="text-end"><ViewButton job={j} /></td>
                       </tr>
                     ))}
@@ -869,6 +877,9 @@ export default function DepartmentDashboard({ department }) {
                     {j.appointmentDate && <div className="mt-2"><AppointmentCell job={j} /></div>}
                     {j.customerMatter && <div className="small fst-italic mt-2">“{j.customerMatter}”</div>}
                     <div className="mt-2"><StageCell job={j} bay={bayStatus?.[j.id]} /></div>
+                    {reports?.[j.id] && (reports[j.id].sheet || reports[j.id].estimateBefore || reports[j.id].estimateApproved || reports[j.id].clientPartsToken || reports[j.id].invoice || reports[j.id].scanner?.length > 0) && (
+                      <div className="mt-2"><div className="small fw-semibold text-muted text-uppercase mb-1" style={{ fontSize: ".66rem", letterSpacing: ".06em" }}>Reports</div><JobReportsCell rep={reports[j.id]} onSheet={(id) => setSheetJobId(id || j.id)} onInvoice={(id) => setInvoiceJobId(id || j.id)} /></div>
+                    )}
                     <div className="mt-2"><ViewButton job={j} block /></div>
                   </div>
                 ))}
@@ -911,11 +922,12 @@ export default function DepartmentDashboard({ department }) {
       {activationJobId && <JobActivationModal key={`ja${activationJobId}`} jobId={activationJobId} onHide={() => setActivationJobId(null)} onSaved={({ jobId, stageCompleted }) => { if (stageCompleted && evDept?.hasTeamInspection) setTeamInspJobId(jobId); }} />}
       {teamInspJobId && <TeamInspectionModal key={`ti${teamInspJobId}`} jobId={teamInspJobId} onHide={() => setTeamInspJobId(null)} onSaved={({ jobId, stageCompleted }) => { if (stageCompleted && evDept?.hasTeamReview) setTeamReviewJobId(jobId); }} />}
       {teamReviewJobId && <TeamReviewModal key={`tr${teamReviewJobId}`} jobId={teamReviewJobId} onHide={() => setTeamReviewJobId(null)} onSaved={({ jobId, reopened, stageCompleted }) => { if (reopened) setTeamInspJobId(jobId); else if (stageCompleted && evDept?.hasDeptTransfer) setTransferJobId(jobId); }} />}
-      {transferJobId && <DeptTransferModal key={`dt${transferJobId}`} jobId={transferJobId} onHide={() => setTransferJobId(null)} onSaved={({ jobId, stageCompleted }) => { if (!stageCompleted) return; if (evDept?.hasJobEnd) setJobEndJobId(jobId); else if (evDept?.hasHandoverCheck) setHandoverJobId(jobId); }} />}
-      {jobEndJobId && <JobEndModal key={`je${jobEndJobId}`} jobId={jobEndJobId} onHide={() => setJobEndJobId(null)} onSaved={({ jobId, stageCompleted }) => { if (stageCompleted && evDept?.hasHandoverCheck) setHandoverJobId(jobId); }} />}
+      {transferJobId && <DeptTransferModal key={`dt${transferJobId}`} jobId={transferJobId} onHide={() => setTransferJobId(null)} onSaved={({ jobId, stageCompleted, jobEnded }) => { if (!stageCompleted || jobEnded) return; /* jobEnded: the job ended with the transfer (Wash), nothing opens by itself */ if (evDept?.hasJobEnd) setJobEndJobId(jobId); else if (evDept?.hasHandoverCheck) setHandoverJobId(jobId); }} />}
+      {jobEndJobId && <JobEndModal key={`je${jobEndJobId}`} jobId={jobEndJobId} onHide={() => setJobEndJobId(null)} onSaved={() => { /* the Handover Check is NOT opened by itself: the consultant opens it from the actions when the vehicle is to be handed over */ }} />}
       {handoverJobId && <HandoverCheckModal key={`hc${handoverJobId}`} jobId={handoverJobId} onHide={() => setHandoverJobId(null)} onSaved={({ jobId, stageCompleted }) => { if (!stageCompleted) return; if (evDept?.hasDeliveryReview) setDeliveryJobId(jobId); else if (wdDept?.hasWashDelivery) setWashDelJobId(jobId); }} />}
       {washDelJobId && <WashDeliveryReviewModal key={`wd${washDelJobId}`} jobId={washDelJobId} onHide={() => setWashDelJobId(null)} onSaved={({ jobId, stageCompleted }) => { if (stageCompleted && evDept?.hasFreeInspection) setFreeInspJobId(jobId); }} />}
       {deliveryJobId && <DeliveryReviewModal key={`dr${deliveryJobId}`} jobId={deliveryJobId} onHide={() => setDeliveryJobId(null)} onSaved={({ jobId, stageCompleted }) => { if (stageCompleted && evDept?.hasFreeInspection) setFreeInspJobId(jobId); }} />}
+      {sheetJobId && <InspectionSheetModal key={`sh${sheetJobId}`} jobId={sheetJobId} onHide={() => setSheetJobId(null)} />}
       {invoiceJobId && <InvoiceModal key={`inv${invoiceJobId}`} jobId={invoiceJobId} onHide={() => setInvoiceJobId(null)} />}
       {freeInspJobId && <FreeInspectionModal key={`fi${freeInspJobId}`} jobId={freeInspJobId} onHide={() => setFreeInspJobId(null)} />}
       {extraJobId && <ExtraJobScopeModal key={`ex${extraJobId}`} jobId={extraJobId} onHide={() => setExtraJobId(null)} />}

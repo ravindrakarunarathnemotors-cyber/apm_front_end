@@ -9,6 +9,10 @@ import { useGetJobBayStatusQuery } from "./bayStationApi";
 import JobActionsCell from "./JobActionsCell"; // stage buttons of the job's own department
 import JobsTabs from "./JobsTabs";
 import RepairTypeModal from "./RepairTypeModal";
+import JobReportsCell from "./JobReportsCell"; // "Reports" column
+import { useGetJobReportsQuery } from "./jobReportsApi";
+import InspectionSheetModal from "./InspectionSheetModal"; // Inspection sheet (opened from the Reports column)
+import InvoiceModal from "./InvoiceModal";
 import { usePermissions } from "./permissionsApi"; // action permissions (button shown only when allowed)
 import { DEPARTMENTS, getDepartmentUi } from "./departmentConfig";
 
@@ -270,6 +274,8 @@ export default function AllDepartmentsDashboard() {
   const [debouncedQ, setDebouncedQ] = useState("");
   const { can } = usePermissions();
   const [showRepairTypes, setShowRepairTypes] = useState(false);
+  const [sheetJobId, setSheetJobId] = useState(null);     // Reports column: inspection sheet window
+  const [invoiceJobId, setInvoiceJobId] = useState(null); // Reports column: invoice window
   const [showDepts, setShowDepts] = useState(false); // department cards: closed by default, open with the arrow
   const [pageSize, setPageSize] = useState(10);
   const [page, setPage] = useState(1);
@@ -293,6 +299,8 @@ export default function AllDepartmentsDashboard() {
   const rows = pageData?.rows ?? [];
   const bayIds = rows.filter((j) => j.status === "IN_PROGRESS").map((j) => j.id).join(",");
   const { data: bayStatus } = useGetJobBayStatusQuery(bayIds, { skip: !bayIds, pollingInterval: 30000 });
+  const reportIds = rows.map((j) => j.id).join(",");
+  const { data: reports } = useGetJobReportsQuery(reportIds, { skip: !reportIds });   // which reports exist for the jobs of this page
   const total = pageData?.total ?? 0;
   const pageRows = rows;
 
@@ -526,13 +534,13 @@ export default function AllDepartmentsDashboard() {
           <div className="d-none d-xl-block">
             <Table align="middle" className="mb-0 da-table">
               <thead>
-                <tr><th style={{ width: 124 }}>Job</th><th style={{ width: "20%" }}>Customer / Vehicle</th><th style={{ width: "21%" }}>Department &amp; Stage</th><th style={{ width: "14%" }}>Appointment</th><th style={{ width: "14%" }}>Assigned to</th><th className="text-end">Action</th></tr>
+                <tr><th style={{ width: 124 }}>Job</th><th style={{ width: "17%" }}>Customer / Vehicle</th><th style={{ width: "18%" }}>Department &amp; Stage</th><th style={{ width: "11%" }}>Appointment</th><th style={{ width: "11%" }}>Assigned to</th><th style={{ width: "16%" }}>Reports</th><th className="text-end">Action</th></tr>
               </thead>
               <tbody>
                 {loadingFirst && [0, 1, 2, 3, 4, 5].map((n) => (
-                  <tr key={`sk${n}`}>{[70, 150, 160, 100, 110, 110].map((w, i) => <td key={i}><div className="da-skel" style={{ height: 16, width: w, maxWidth: "100%" }} /></td>)}</tr>
+                  <tr key={`sk${n}`}>{[70, 150, 160, 100, 110, 110, 110].map((w, i) => <td key={i}><div className="da-skel" style={{ height: 16, width: w, maxWidth: "100%" }} /></td>)}</tr>
                 ))}
-                {!loadingFirst && rows.length === 0 && <tr><td colSpan={6} className="text-center text-muted py-4">No jobs match the filters</td></tr>}
+                {!loadingFirst && rows.length === 0 && <tr><td colSpan={7} className="text-center text-muted py-4">No jobs match the filters</td></tr>}
                 {!loadingFirst && pageRows.map((j) => (
                   <tr key={j.id} className={apptRowClass(j)}>
                     <td>
@@ -562,6 +570,7 @@ export default function AllDepartmentsDashboard() {
                         <div className="d-flex align-items-start gap-1 mt-1 text-muted"><Icon icon="mdi:account-group-outline" width="15" height="15" className="mt-1 flex-shrink-0" /><span className="text-break">{[j.teamName, j.bayName].filter(Boolean).join(" · ")}</span></div>
                       )}
                     </td>
+                    <td><JobReportsCell rep={reports?.[j.id]} onSheet={(id) => setSheetJobId(id || j.id)} onInvoice={(id) => setInvoiceJobId(id || j.id)} /></td>
                     <td className="text-end"><JobActionsCell job={j} /></td>
                   </tr>
                 ))}
@@ -601,6 +610,9 @@ export default function AllDepartmentsDashboard() {
                   {j.appointmentDate && <div className="mt-2"><AppointmentCell job={j} /></div>}
                   <div className="my-2 d-flex flex-wrap align-items-center gap-2"><DeptBadge name={j.departmentName} /></div>
                   <StageCell job={j} overdueHours={overdueHours} bay={bayStatus?.[j.id]} />
+                  {reports?.[j.id] && (reports[j.id].sheet || reports[j.id].estimateBefore || reports[j.id].estimateApproved || reports[j.id].clientPartsToken || reports[j.id].invoice || reports[j.id].scanner?.length > 0) && (
+                    <div className="mt-2"><div className="small fw-semibold text-muted text-uppercase mb-1" style={{ fontSize: ".66rem", letterSpacing: ".06em" }}>Reports</div><JobReportsCell rep={reports[j.id]} onSheet={(id) => setSheetJobId(id || j.id)} onInvoice={(id) => setInvoiceJobId(id || j.id)} /></div>
+                  )}
                   <div className="mt-2"><JobActionsCell job={j} block /></div>
                 </Card.Body>
               </Card>
@@ -633,6 +645,8 @@ export default function AllDepartmentsDashboard() {
         </Card.Body>
       </Card>
 
+      {sheetJobId && <InspectionSheetModal key={`sh${sheetJobId}`} jobId={sheetJobId} onHide={() => setSheetJobId(null)} />}
+      {invoiceJobId && <InvoiceModal key={`inv${invoiceJobId}`} jobId={invoiceJobId} onHide={() => setInvoiceJobId(null)} />}
     </>
   );
 }
