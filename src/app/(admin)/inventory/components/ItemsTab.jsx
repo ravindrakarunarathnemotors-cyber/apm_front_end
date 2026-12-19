@@ -8,6 +8,8 @@ import {
   useAddInventoryItemMutation, useGetInventoryItemsQuery,
   useGetInventoryLookupsQuery, useGetInventoryMovementsQuery, useInvGetQuery, usePostInventoryMovementMutation, useUpdateInventoryItemMutation,
 } from "@/store/features/apiSlice";
+import { TechnicianPicker, SignaturePad, ISSUE_CSS } from "./IssueTechnician";
+import { useGetIssueDepartmentsQuery, useIssueJobPartLineMutation, useIssuePartToJobMutation, useLazyGetJobPartCheckQuery, useLazyGetJobReturnCheckQuery, useLazyGetRunningJobsQuery, useReturnPartFromJobMutation } from "@/app/(admin)/crm/components/inventoryJobIssueApi";
 import { Empty, Loader, MoveBadge, Panel, StatusBadge, money, qtyFmt, useSend, when } from "./inventoryUi";
 
 const Lbl = (t) => <Form.Label className="small text-muted mb-1">{t}</Form.Label>;
@@ -309,7 +311,7 @@ function ItemModal({ item, lookups, onClose }) {
                     <div className="s4">{lbl("Part number (OEM)")}<FormControl value={form.partNo} onChange={set("partNo")} autoComplete="off" /></div>
                     <div className="s4">{lbl("Internal SKU")}<FormControl value={form.sku} onChange={set("sku")} autoComplete="off" /></div>
                     <div className="s4">{lbl("Barcode")}<FormControl value={form.barcode} onChange={set("barcode")} autoComplete="off" /></div>
-                    <div className="s4">{lbl("Brand")}<CreatableSelect value={form.brand} onChange={(v) => setForm((f) => ({ ...f, brand: v }))} options={BRANDS} extra={lookups.brands} placeholder="Select brand" addLabel="New brand name" icon="mdi:star-circle-outline" onAdd={(v) => addOption("BRAND", v)} onManage={() => setManage("BRAND")} /></div>
+                    <div className="s4">{lbl("Brand")}<CreatableSelect value={form.brand} onChange={(v) => setForm((f) => ({ ...f, brand: v }))} options={BRANDS} extra={lookups.brands} placeholder="Select brand" addLabel="New brand name" icon="mdi:star-circle-outline" /></div>
                     <div className="s4">{lbl("Quality")}<CreatableSelect value={form.quality} onChange={(v) => setForm((f) => ({ ...f, quality: v }))} options={["Standard", ...lookups.qualities]} placeholder="Select quality" addLabel="New quality (e.g. Aftermarket)" icon="mdi:medal-outline" onAdd={(v) => addOption("QUALITY", v)} onManage={() => setManage("QUALITY")} /></div>
                     <div className="s4">{lbl("Unit of measure")}<CreatableSelect value={form.unit} onChange={(v) => setForm((f) => ({ ...f, unit: v }))} options={lookups.units?.length ? lookups.units : UNITS} placeholder="Select unit" addLabel="New unit (e.g. Drum)" icon="mdi:ruler" onAdd={(v) => addOption("UNIT", v)} onManage={() => setManage("UNIT")} /></div>
                     <div className="s12">{lbl("Material classification")}<CreatableSelect value={form.classification} onChange={(v) => setForm((f) => ({ ...f, classification: v }))} options={[]} extra={lookups.classifications || []} placeholder="Select classification" addLabel="New classification (e.g. Genuine part, Consumable)" icon="mdi:sitemap-outline" /></div>
@@ -436,9 +438,67 @@ const MOVES = {
 };
 const layerOf = (x) => (x.layers && x.layers[0]) || {};
 
+/* ---------- Issue stock: pick the running job (search by job no, vehicle no or customer) ---------- */
+function JobPicker({ job, onPick }) {
+  const [q, setQ] = useState("");
+  const [open, setOpen] = useState(false);
+  const [load, { data, isFetching }] = useLazyGetRunningJobsQuery();
+  useEffect(() => {
+    if (!open) return undefined;
+    const t = setTimeout(() => load(q.trim(), false), 250);
+    return () => clearTimeout(t);
+  }, [q, open, load]);
+  const info = (j) => [j.regNo, j.customerName, j.department].filter(Boolean).join(" | ");
+  if (job) {
+    return (
+      <div className="d-flex align-items-center gap-2 border rounded px-2 py-1 bg-light">
+        <Icon icon="mdi:briefcase-outline" width="18" height="18" className="text-muted flex-shrink-0" />
+        <b>{job.jobNo}</b><small className="text-muted text-truncate">{info(job)}</small>
+        <Button size="sm" variant="link" className="ms-auto p-0 text-muted" title="Change the job" onClick={() => { onPick(null); setQ(""); }}><Icon icon="mdi:close" width="18" height="18" /></Button>
+      </div>
+    );
+  }
+  return (
+    <div>
+      <InputGroup>
+        <InputGroup.Text className="bg-light"><Icon icon="mdi:magnify" width="18" height="18" /></InputGroup.Text>
+        <FormControl value={q} onChange={(e) => { setQ(e.target.value); setOpen(true); }} onFocus={() => setOpen(true)} placeholder="Search a running job: job no, vehicle no or customer" autoComplete="off" />
+      </InputGroup>
+      {open && (
+        <div className="border rounded mt-1 bg-white" style={{ maxHeight: 200, overflowY: "auto" }}>
+          {isFetching && !data ? <div className="p-2 small text-muted">Searching...</div>
+            : !data || data.length === 0 ? <div className="p-2 small text-muted">No running job found</div>
+            : data.map((j) => (
+              <button type="button" key={j.id} className="d-block w-100 text-start border-0 border-bottom bg-white px-2 py-1" onClick={() => { onPick(j); setOpen(false); }}>
+                <b>{j.jobNo}</b> <small className="text-muted">{info(j)}</small>
+              </button>
+            ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
 function MovementModal({ item, type, lookups, onClose }) {
   const cfg = MOVES[type];
-  const [post, { isLoading }] = usePostInventoryMovementMutation();
+  const [post, { isLoading: posting }] = usePostInventoryMovementMutation();
+  const [issuePart, { isLoading: issuingNew }] = useIssuePartToJobMutation();
+  const [issueLine, { isLoading: issuingLine }] = useIssueJobPartLineMutation();
+  const [returnPart, { isLoading: returning }] = useReturnPartFromJobMutation();
+  const [loadRet] = useLazyGetJobReturnCheckQuery();
+  const isLoading = posting || issuingNew || issuingLine || returning;
+  const { data: depts = [] } = useGetIssueDepartmentsQuery(undefined, { skip: type !== "ISSUE" });
+  const [signature, setSignature] = useState("");   // Issue only: signature of the person who takes the part
+  const [job, setJob] = useState(null);       // Issue: the running job the stock goes to. Return: the job it comes back from (optional)
+  const [check, setCheck] = useState(null);   // is this item on the job's spare parts list? "loading" | { onJob, lineId, remaining, invoiceStatus } | { error }
+  const [loadCheck] = useLazyGetJobPartCheckQuery();
+  useEffect(() => {
+    if ((type !== "ISSUE" && type !== "RETURN") || !job) { setCheck(null); return undefined; }
+    let live = true;
+    setCheck("loading");
+    (type === "RETURN" ? loadRet : loadCheck)({ jobId: job.id, partId: item.id }, false).unwrap().then((x) => { if (live) setCheck(x); }).catch(() => { if (live) setCheck({ error: true }); });
+    return () => { live = false; };
+  }, [job, type, item.id, loadCheck, loadRet]);
   const [sp, setSp] = useState("");   // selling price for THIS received stock (per layer)
   const [f, setF] = useState({ locationId: lookups.locations[0]?.id || "", qty: "", unitCost: item.avgCost || item.costPrice || "", refNo: "", note: "", technician: "", batchNo: "", expiryDate: "" });
   const set = (k) => (e) => setF({ ...f, [k]: e.target.value });
@@ -446,7 +506,20 @@ function MovementModal({ item, type, lookups, onClose }) {
   const change = qty * cfg.sign;
   const after = item.onHand + change;
   const value = qty * (Number(f.unitCost) || 0);
-  const ready = qty > 0 && after >= 0 && (!cfg.cost || Number(f.unitCost) > 0);
+  const jobBlock = type === "ISSUE" && job
+    ? (!check || check === "loading" || check.error ? "wait"
+      : check.onJob && check.remaining <= 0 ? "full"
+      : check.onJob && qty > check.remaining ? "over"
+      : !check.onJob && !check.invoiceStatus ? "noinv"
+      : !check.onJob && check.invoiceStatus === "PAID" ? "paid" : null)
+    : type === "RETURN" && job
+    ? (!check || check === "loading" || check.error ? "wait"
+      : !(check.total > 0) ? "none"
+      : qty > check.total + 0.001 ? "over"
+      : check.invoiceStatus === "PAID" ? "paid" : null)
+    : null;
+  const ready = qty > 0 && after >= 0 && (!cfg.cost || Number(f.unitCost) > 0) && !jobBlock
+    && (type !== "ISSUE" || (Boolean(f.technician) && Boolean(signature) && Boolean(job || f.refNo)));
   // Receive only: every receipt is its own cost layer with its own selling price (FIFO) - old stock keeps its old price.
   const newCost = Number(f.unitCost) || 0;
   const layers = (item.layers || []).filter((l) => l.qty > 0);
@@ -461,7 +534,26 @@ function MovementModal({ item, type, lookups, onClose }) {
   const showLayers = type === "GRN";
   const save = async () => {
     try {
-      await post({ partId: item.id, type, ...f, ...(type === "GRN" && newPrice > 0 ? { sellPrice: newPrice } : {}) }).unwrap();
+      if (type === "RETURN" && job) {   // comes back from a job: the job's spare parts line / invoice line is updated too
+        await returnPart({ jobId: job.id, partId: item.id, qty, locationId: f.locationId, note: f.note }).unwrap();
+        onClose();
+        return;
+      }
+      if (type === "ISSUE" && job) {
+        const body = { jobId: job.id, qty, locationId: f.locationId, technician: f.technician, technicianSignature: signature, note: f.note };
+        if (check.onJob) await issueLine({ ...body, lineId: check.lineId }).unwrap();     // already on the job's list: issue it against that line
+        else {
+          const ok = await Swal.fire({
+            title: "Add to the job invoice?", icon: "question", showCancelButton: true, confirmButtonText: "Add and issue", cancelButtonText: "Cancel",
+            html: `<b>${item.name}</b> is not on the spare parts list of <b>${job.jobNo}</b>.<br/>Issue ${qtyFmt(qty)} ${item.unit} to this job and add it to the job invoice?`,
+          });
+          if (!ok.isConfirmed) return;
+          await issuePart(body).unwrap();
+        }
+        onClose();
+        return;
+      }
+      await post({ partId: item.id, type, ...f, ...(type === "ISSUE" ? { technicianSignature: signature } : {}), ...(type === "GRN" && newPrice > 0 ? { sellPrice: newPrice } : {}) }).unwrap();
       onClose();
     } catch (ex) { fail(ex, "Could not update the stock."); }
   };
@@ -489,7 +581,8 @@ function MovementModal({ item, type, lookups, onClose }) {
         </div>
 
         {/* 2. details */}
-        <div className="border rounded bg-white mb-3 overflow-hidden">
+        <div className={`border rounded bg-white mb-3 ${type === "ISSUE" ? "" : "overflow-hidden"}`}>
+          {type === "ISSUE" && <style>{ISSUE_CSS}</style>}
           <SectionHead icon="mdi:clipboard-edit-outline" title="Details" />
           <Table bordered className="mb-0 align-middle">
             <tbody>
@@ -507,11 +600,63 @@ function MovementModal({ item, type, lookups, onClose }) {
                   <td className="fw-bold fs-5">LKR {money(value)}</td>
                 </tr>
               )}
+              {type === "ISSUE" && (
+                <tr>
+                  <th className={th}>Running job</th>
+                  <td colSpan={3}>
+                    <JobPicker job={job} onPick={setJob} />
+                    {job && check === "loading" && <small className="text-muted d-block mt-1">Checking the job...</small>}
+                    {job && check && check !== "loading" && check.error && <small className="text-danger d-block mt-1">Could not check the job. Try again.</small>}
+                    {job && check && check !== "loading" && !check.error && check.onJob && check.remaining > 0 && <small className="text-success d-block mt-1">On this job's spare parts list. Still to issue: {qtyFmt(check.remaining)} {item.unit}.</small>}
+                    {jobBlock === "full" && <small className="text-danger d-block mt-1">This item is already fully issued to this job.</small>}
+                    {jobBlock === "over" && <small className="text-danger d-block mt-1">Only {qtyFmt(check.remaining)} {item.unit} is left to issue for this job.</small>}
+                    {job && check && check !== "loading" && !check.error && !check.onJob && !jobBlock && <small className="text-warning-emphasis d-block mt-1">Not on this job's spare parts list. When you issue it, it is also added to the job invoice.</small>}
+                    {jobBlock === "paid" && <small className="text-danger d-block mt-1">The job invoice is paid and locked, so the item cannot be added to it.</small>}
+                    {jobBlock === "noinv" && <small className="text-danger d-block mt-1">This job has no invoice yet.</small>}
+                  </td>
+                </tr>
+              )}
+              {type === "RETURN" && (
+                <tr>
+                  <th className={th}>Running job</th>
+                  <td colSpan={3}>
+                    <JobPicker job={job} onPick={setJob} />
+                    {!job && <small className="text-muted d-block mt-1">Optional. Select the job this item was issued to, so that the job (and its invoice) is updated.</small>}
+                    {job && check === "loading" && <small className="text-muted d-block mt-1">Checking the job...</small>}
+                    {job && check && check !== "loading" && check.error && <small className="text-danger d-block mt-1">Could not check the job. Try again.</small>}
+                    {jobBlock === "none" && <small className="text-danger d-block mt-1">This item is not issued to this job.</small>}
+                    {jobBlock === "over" && <small className="text-danger d-block mt-1">Only {qtyFmt(check.total)} {item.unit} is issued to this job.</small>}
+                    {jobBlock === "paid" && <small className="text-danger d-block mt-1">The job invoice is paid and locked. Void the payment first to return the item.</small>}
+                    {job && check && check !== "loading" && !check.error && check.total > 0 && !jobBlock && (
+                      <small className="text-success d-block mt-1">
+                        Issued to this job: {qtyFmt(check.total)} {item.unit}.{check.listNet > 0 ? " The invoice will show \"Not issued from inventory\" for it again." : ""}{check.added > 0 ? " The item is reduced / removed on the job invoice." : ""}
+                      </small>
+                    )}
+                  </td>
+                </tr>
+              )}
+              {!(type === "RETURN" && job) && (
               <tr>
-                <th className={th}>{cfg.ref}</th>
-                <td colSpan={type === "ISSUE" ? 1 : 3}><FormControl value={f.refNo} onChange={set("refNo")} autoComplete="off" /></td>
-                {type === "ISSUE" && <><th className={th}>Technician</th><td><InputGroup><InputGroup.Text className="bg-light"><Icon icon="mdi:account-wrench-outline" width="18" height="18" /></InputGroup.Text><FormControl value={f.technician} onChange={set("technician")} placeholder="Who takes the part" autoComplete="off" /></InputGroup></td></>}
+                <th className={th}>{type === "ISSUE" ? "Department" : cfg.ref}</th>
+                <td colSpan={3}>
+                  {type === "ISSUE"
+                    ? <FormSelect value={job ? "" : f.refNo} onChange={set("refNo")} disabled={Boolean(job)}><option value="">{job ? "Not needed (the stock goes to the job)" : "Select the department"}</option>{depts.map((d) => <option key={d.id} value={d.name}>{d.name}</option>)}</FormSelect>
+                    : <FormControl value={f.refNo} onChange={set("refNo")} autoComplete="off" />}
+                </td>
               </tr>
+              )}
+              {type === "ISSUE" && (
+                <tr>
+                  <th className={th}>Technician *</th>
+                  <td colSpan={3}><TechnicianPicker value={f.technician} onChange={(v) => setF((o) => ({ ...o, technician: v }))} /><small className="text-muted d-block mt-1">The employee who takes the part. Select a running job or a department above.</small></td>
+                </tr>
+              )}
+              {type === "ISSUE" && (
+                <tr>
+                  <th className={th}>Signature *</th>
+                  <td colSpan={3}><SignaturePad onChange={setSignature} /></td>
+                </tr>
+              )}
               {item.trackBatch && type === "GRN" && (
                 <tr>
                   <th className={th}>Batch no</th><td><FormControl value={f.batchNo} onChange={set("batchNo")} autoComplete="off" /></td>
@@ -900,16 +1045,6 @@ const LIST_CSS = `
 .it-tile .row2 { display: flex; justify-content: space-between; align-items: flex-end; }
 .it-empty { text-align: center; padding: 60px 20px; color: #64748b; } .it-empty svg { color: #cbd5e1; margin-bottom: 8px; } .it-empty b { display: block; color: #0f172a; font-size: 1.05rem; }
 .it-skel { height: 64px; margin: 8px 16px; border-radius: 10px; background: linear-gradient(90deg, #f1f5f9, #e2e8f0, #f1f5f9); background-size: 200% 100%; animation: itsk 1.2s infinite; } @keyframes itsk { 0% { background-position: 200% 0; } 100% { background-position: -200% 0; } }
-.it-pager { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 16px; border-top: 1px solid #e2e8f0; background: #fff; }
-.it-pinfo { color: #64748b; font-size: .88rem; }
-.it-pnav { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
-.it-pnav button { min-width: 36px; height: 36px; padding: 0 8px; border: 1.5px solid #d4d4d8; border-radius: 10px; background: #fff; color: #111; font-weight: 600; display: inline-flex; align-items: center; justify-content: center; }
-.it-pnav button:hover:not(:disabled):not(.on) { border-color: #111; }
-.it-pnav button.on { background: #111; border-color: #111; color: #fff; }
-.it-pnav button:disabled { opacity: .4; cursor: default; }
-.it-pnav .dots { padding: 0 4px; color: #94a3b8; }
-.it-psize { display: flex; align-items: center; gap: 8px; color: #64748b; font-size: .88rem; margin: 0; }
-.it-psize select { height: 36px; border: 1.5px solid #d4d4d8; border-radius: 10px; padding: 0 8px; background: #fff; color: #111; }
 .it-foot { padding: 10px 16px; color: #64748b; font-size: .85rem; border-top: 1px solid #e2e8f0; background: #f8fafc; display: flex; justify-content: space-between; }
 @media (max-width: 991px) { .it-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } .it-hide-md { display: none; } }
 @media (max-width: 575px) { .it-sel { min-width: 0; flex: 1 1 140px; } .it-search { max-width: none; } .it-kpi b { font-size: 1.1rem; } }
@@ -927,32 +1062,16 @@ export default function ItemsTab() {
   const [modal, setModal] = useState(null);                 // { kind: 'item'|'move'|'history', item?, type? }
   const [manageOpen, setManageOpen] = useState(false);
   const [preview, setPreview] = useState(null);             // { url, name } photo shown big
-  const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(25);   // items per page (change the first number to change the default)
   useEffect(() => { const t = setTimeout(() => setDq(q), 300); return () => clearTimeout(t); }, [q]);
-  useEffect(() => { setPage(1); }, [dq, categoryId, stockFilter, showHidden, pageSize]);   // a new search / filter starts from page 1
 
   const { data: lookups } = useGetInventoryLookupsQuery();
-  const { data, isFetching, isError, refetch } = useGetInventoryItemsQuery({ q: dq, categoryId, low: stockFilter === "low", all: showHidden, page, pageSize });
+  const { data, isFetching, isError, refetch } = useGetInventoryItemsQuery({ q: dq, categoryId, low: stockFilter === "low", all: showHidden });
   const items = data?.items || [];
   const open = (kind, item, type) => setModal({ kind, item, type });
   const cats = lookups?.categories || [];
   const filtered = !!(dq || categoryId || stockFilter);
-  const total = data?.total ?? items.length;                 // all the items that match (the list shows one page)
-  const pages = data?.pages || 1;
-  const lowCount = data?.lowCount ?? items.filter((x) => x.isActive && x.available > 0 && x.isLow).length;
-  const outCount = data?.outCount ?? items.filter((x) => x.isActive && x.available <= 0).length;
-  useEffect(() => { if (data && page > pages) setPage(pages); }, [data, page, pages]);
-  const from = total === 0 ? 0 : (page - 1) * pageSize + 1;
-  const to = Math.min(total, (page - 1) * pageSize + items.length);
-  const pageNums = (() => {                                  // 1 … 4 5 [6] 7 8 … 20
-    if (pages <= 7) return Array.from({ length: pages }, (_, i) => i + 1);
-    const set = new Set([1, pages, page - 1, page, page + 1]);
-    if (page <= 3) { set.add(2); set.add(3); set.add(4); }
-    if (page >= pages - 2) { set.add(pages - 1); set.add(pages - 2); set.add(pages - 3); }
-    const arr = [...set].filter((n) => n >= 1 && n <= pages).sort((a, b) => a - b);
-    return arr.flatMap((n, i) => (i > 0 && n - arr[i - 1] > 1 ? ["…" + n, n] : [n]));
-  })();
+  const lowCount = items.filter((x) => x.isActive && x.available > 0 && x.isLow).length;
+  const outCount = items.filter((x) => x.isActive && x.available <= 0).length;
   const loading = !lookups || (isFetching && !data);
 
   const level = (x) => (x.reorderLevel > 0 ? Math.min(100, (x.available / (x.reorderLevel * 2)) * 100) : x.available > 0 ? 100 : 0);
@@ -974,7 +1093,7 @@ export default function ItemsTab() {
       <div className="it-head">
         <div className="it-title">
           <span className="ic"><Icon icon="mdi:package-variant-closed" width="24" height="24" /></span>
-          <div><h2>Items &amp; stock</h2><small>{loading ? "Loading..." : `${total} item${total === 1 ? "" : "s"}${filtered ? " match your filters" : ""}`}</small></div>
+          <div><h2>Items &amp; stock</h2><small>{loading ? "Loading..." : `${items.length} item${items.length === 1 ? "" : "s"}${filtered ? " match your filters" : ""}`}</small></div>
         </div>
         <div className="it-actions">
           <button type="button" className="it-btn ghost" onClick={() => setManageOpen(true)}><Icon icon="mdi:tune-variant" width="18" height="18" /> Manage lists</button>
@@ -983,7 +1102,7 @@ export default function ItemsTab() {
       </div>
 
       <div className="it-kpis">
-        <div className="it-kpi"><span className="ic"><Icon icon="mdi:package-variant-closed" width="22" height="22" /></span><div><small>Items</small><b>{total}</b></div></div>
+        <div className="it-kpi"><span className="ic"><Icon icon="mdi:package-variant-closed" width="22" height="22" /></span><div><small>Items</small><b>{items.length}</b></div></div>
         <div className="it-kpi"><span className="ic"><Icon icon="mdi:cash-multiple" width="22" height="22" /></span><div><small>Stock value (LKR)</small><b>{money(data?.stockValue || 0)}</b></div></div>
         <div className="it-kpi warn"><span className="ic"><Icon icon="mdi:alert-outline" width="22" height="22" /></span><div><small>Low stock</small><b>{lowCount}</b></div></div>
         <div className="it-kpi bad"><span className="ic"><Icon icon="mdi:package-variant-remove" width="22" height="22" /></span><div><small>Out of stock</small><b>{outCount}</b></div></div>
@@ -1068,22 +1187,7 @@ export default function ItemsTab() {
             })}
           </div>
         )}
-        {!loading && !isError && items.length > 0 && total > 25 ? (
-          <div className="it-pager">
-            <span className="it-pinfo">{from}–{to} of {total}</span>
-            <div className="it-pnav">
-              <button type="button" disabled={page <= 1} onClick={() => setPage(page - 1)} aria-label="Previous page"><Icon icon="mdi:chevron-left" width="20" height="20" /></button>
-              {pageNums.map((n) => (typeof n === "string"
-                ? <span key={n} className="dots">…</span>
-                : <button key={n} type="button" className={n === page ? "on" : ""} onClick={() => setPage(n)} aria-current={n === page ? "page" : undefined}>{n}</button>))}
-              <button type="button" disabled={page >= pages} onClick={() => setPage(page + 1)} aria-label="Next page"><Icon icon="mdi:chevron-right" width="20" height="20" /></button>
-            </div>
-            <label className="it-psize">Per page
-              <select value={pageSize} onChange={(e) => setPageSize(Number(e.target.value))}>{[25, 50, 100].map((n) => <option key={n} value={n}>{n}</option>)}</select>
-            </label>
-          </div>
-        ) : null}
-        {!loading && !isError && items.length > 0 && <div className="it-foot"><span>Showing {from}–{to} of {total} item{total === 1 ? "" : "s"}</span><span>Stock value LKR {money(data?.stockValue || 0)}</span></div>}
+        {!loading && !isError && items.length > 0 && <div className="it-foot"><span>Showing {items.length} item{items.length === 1 ? "" : "s"}</span><span>Stock value LKR {money(data?.stockValue || 0)}</span></div>}
       </div>
 
       {preview && (

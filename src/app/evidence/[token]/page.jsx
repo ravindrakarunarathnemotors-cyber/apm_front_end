@@ -1,12 +1,12 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { useParams } from "next/navigation";
+import { useParams, useSearchParams } from "next/navigation";
 
 // Public, read-only VEHICLE EVIDENCE REPORT for the customer:  /evidence/<token>
 // Put this file at  src/app/evidence/[token]/page.jsx  (OUTSIDE the (admin) group, so it needs no login).
 // Logo: public/images/mainlogo.jpeg  (served as /images/mainlogo.jpeg)
-// API: NEXT_PUBLIC_API_URL, else NEXT_PUBLIC_BASE_URL (backend address)  +  NEXT_PUBLIC_EVIDENCE_API_PATH (default "/evidence")
+// API: NEXT_PUBLIC_API_URL, else NEXT_PUBLIC_BASE_URL (backend address)  +  NEXT_PUBLIC_EVIDENCE_API_PATH (default "/evidence"), or the prefix given in the link (?p=/extra-scope: the evidence of an Extra Job Scope)
 const API = process.env.NEXT_PUBLIC_API_URL || process.env.NEXT_PUBLIC_BASE_URL || "";
 const PREFIX = process.env.NEXT_PUBLIC_EVIDENCE_API_PATH ?? "/evidence";
 const LOGO = "/images/mainlogo.jpeg";
@@ -102,20 +102,23 @@ function Gallery({ files, onOpen }) {
 
 export default function EvidenceReportPage() {
   const { token } = useParams();
+  const search = useSearchParams();
   const [data, setData] = useState(null);
   const [error, setError] = useState("");
   const [open, setOpen] = useState(null);
   const [logoOk, setLogoOk] = useState(true);
 
   useEffect(() => {
-    fetch(`${API}${PREFIX}/public/vehicle-evidence/${encodeURIComponent(token)}`)
+    const p = search.get("p");
+    const prefix = p && /^\/[A-Za-z0-9_\-/]*$/.test(p) ? p.replace(/\/+$/, "") : PREFIX;   // only a plain path is accepted
+    fetch(`${API}${prefix}/public/vehicle-evidence/${encodeURIComponent(token)}`)
       .then(async (r) => {
         const j = await r.json().catch(() => ({}));
         if (!r.ok) throw new Error(j.message || "Report not found");
         setData(j);
       })
       .catch((e) => setError(e.message));
-  }, [token]);
+  }, [token, search]);
 
   useEffect(() => {
     const onKey = (e) => e.key === "Escape" && setOpen(null);
@@ -133,11 +136,12 @@ export default function EvidenceReportPage() {
     };
   }, [data]);
 
+  const reportTitle = data?.reportTitle || "Vehicle Evidence Report";   // an Extra Job Scope sends its own title
   const header = (
     <header className="ev-top">
       <div className="ev-top-in">
         {logoOk ? <img className="ev-logo" src={LOGO} alt={COMPANY} onError={() => setLogoOk(false)} /> : <span className="serif" style={{ fontSize: 22, fontWeight: 700, letterSpacing: ".12em" }}>{COMPANY}</span>}
-        <span className="ev-brand">Vehicle Evidence Report</span>
+        <span className="ev-brand">{reportTitle}</span>
       </div>
     </header>
   );
@@ -180,8 +184,8 @@ export default function EvidenceReportPage() {
 
       <section className="ev-hero">
         <div className="ev-hero-in">
-          <div className="ev-eyebrow">{data.departmentName ? `${data.departmentName} Department` : "Service Department"}</div>
-          <h1 className="ev-title serif">Vehicle Evidence Report</h1>
+          <div className="ev-eyebrow">{data.eyebrow || (data.departmentName ? `${data.departmentName} Department` : "Service Department")}</div>
+          <h1 className="ev-title serif">{reportTitle}</h1>
           <dl className="ev-meta">
             <div><dt>Vehicle</dt><dd>{data.regNo}</dd></div>
             <div><dt>Job number</dt><dd>{data.jobNo}</dd></div>

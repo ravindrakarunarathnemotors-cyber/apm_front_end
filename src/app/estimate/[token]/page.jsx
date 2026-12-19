@@ -15,6 +15,7 @@ const PHONE_CSS = "<style>@media(max-width:620px){.page{padding:14px 12px!import
 export default function EstimatePage() {
   const { token } = useParams();
   const search = useSearchParams();
+  const label = { sheet: "Inspection sheet", evidence: "Evidence" }[search.get("t")] || "Estimate";   // ?t=sheet: an inspection sheet, ?t=evidence: photos / videos
   const [state, setState] = useState({ loading: true, html: "", jobNo: "", error: "" });
   const [height, setHeight] = useState(900);
   const frame = useRef(null);
@@ -29,9 +30,9 @@ export default function EstimatePage() {
         const res = await fetch(`${API}${prefix}/public/estimate-data/${token}`);
         const data = await res.json().catch(() => ({}));
         if (stop) return;
-        if (!res.ok || !data.html) return setState({ loading: false, html: "", jobNo: "", error: data.message || "This estimate could not be found." });
+        if (!res.ok || !data.html) return setState({ loading: false, html: "", jobNo: "", error: data.message || `This ${label.toLowerCase()} could not be found.` });
         setState({ loading: false, html: String(data.html).replace("<head>", `<head>${PHONE_CSS}`), jobNo: data.jobNo || "", error: "" });
-      } catch (_) { if (!stop) setState({ loading: false, html: "", jobNo: "", error: "Could not load the estimate. Please try again." }); }
+      } catch (_) { if (!stop) setState({ loading: false, html: "", jobNo: "", error: `Could not load the ${label.toLowerCase()}. Please try again.` }); }
     })();
     return () => { stop = true; };
   }, [token, search]);
@@ -43,7 +44,7 @@ export default function EstimatePage() {
   return (
     <div style={{ background: "#e9e6e1", minHeight: "100vh", fontFamily: "system-ui, 'Segoe UI', sans-serif" }}>
       <div style={{ maxWidth: 840, margin: "0 auto", padding: "12px 12px 0", display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10 }}>
-        <div style={{ fontWeight: 700, color: "#8f0b0b", letterSpacing: ".04em" }}>Estimate{state.jobNo ? ` · ${state.jobNo}` : ""}</div>
+        <div style={{ fontWeight: 700, color: "#8f0b0b", letterSpacing: ".04em" }}>{label}{state.jobNo ? ` · ${state.jobNo}` : ""}</div>
         {state.html && <button type="button" onClick={print} style={{ background: "#8f0b0b", color: "#fff", border: 0, borderRadius: 8, padding: "8px 16px", fontWeight: 700, cursor: "pointer" }}>Print / Save as PDF</button>}
       </div>
       <div style={{ maxWidth: 840, margin: "10px auto 24px", padding: "0 12px" }}>
@@ -52,7 +53,7 @@ export default function EstimatePage() {
         {state.html && (
           <iframe
             ref={frame}
-            title="Estimate"
+            title={label}
             srcDoc={state.html}
             sandbox="allow-same-origin allow-modals"
             onLoad={fit}

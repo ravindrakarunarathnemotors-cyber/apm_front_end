@@ -10,6 +10,7 @@ import Swal from "sweetalert2";
 import { Icon } from "@iconify/react";
 import JobDetailsModal from "../crm/components/JobDetailsModal";
 import VehicleJobCheckModal from "../crm/components/VehicleJobCheckModal";   // Wash: Vehicle Job Inspection (done when the washer presses Start)
+import WashTeamInspectionModal from "../crm/components/WashTeamInspectionModal";   // Wash: Team Self-Inspection (done when the washer presses Work finished)
 import InternalInspectionModal from "../crm/components/InternalInspectionModal";   // Internal Inspection - 1 (the stage after Customer Approval)   // src/app/(admin)/crm/components/JobDetailsModal.jsx
 import { useGetMyBayQuery, useMarkRepairDoneMutation, useMarkPartUsedMutation, useRemindStoresMutation, useHoldBayJobMutation, useResumeBayJobMutation, useFinishBayJobMutation, useGetBayStationBaysQuery, useGetBayStationQuery, useStartBayJobMutation } from "../crm/components/bayStationApi";   // src/app/(admin)/crm/components/bayStationApi.js
 
@@ -76,6 +77,7 @@ export function BayPanel({ bayId, now, soundOn, compact, wait, top }) {
   const [busy, setBusy] = useState(null);
   const panelRef = useRef(null);                            // the bay column (Bays board): the inspection window opens inside it
   const [checkJob, setCheckJob] = useState(null);            // Wash: job whose Vehicle Job Inspection window is open (Start pressed)
+  const [teamJob, setTeamJob] = useState(null);            // Wash: job whose Team Self-Inspection window is open (Work finished pressed)
   const [inspJob, setInspJob] = useState(null);              // job whose Internal Inspection - 1 window is open (Start pressed)
   const [alerts, setAlerts] = useState([]);                 // "new job for this bay" cards (top right)
   const seen = useRef({ bay: null, ids: new Set() });
@@ -159,8 +161,18 @@ export function BayPanel({ bayId, now, soundOn, compact, wait, top }) {
       const w = await swal({ title: `${undone} repair job${undone === 1 ? " is" : "s are"} not marked done`, text: "Do you still want to finish the work in this bay?", icon: "warning", showCancelButton: true, confirmButtonText: "Yes, continue", cancelButtonText: "No, go back", confirmButtonColor: "#111" });
       if (!w.isConfirmed) return;
     }
+    if (c.needsTeamCheck) {   // Wash: Team Self-Inspection first; the work is finished when it is completed (see onSaved below)
+      const ti = await swal({ title: "Team Self-Inspection", html: `<b>${c.regNo}</b> · ${c.customerName}<br/>Complete the Team Self-Inspection to finish the work.`, icon: "info", showCancelButton: true, confirmButtonText: "Open Team Self-Inspection", confirmButtonColor: "#111" });
+      if (!ti.isConfirmed) return;
+      panelRef.current?.scrollTo?.({ top: 0 });
+      setTeamJob(c);
+      return;
+    }
     const ok = await swal({ title: "Work finished?", html: `<b>${c.regNo}</b> · ${c.customerName}<br/>The bay becomes free.`, icon: "question", showCancelButton: true, confirmButtonText: "Yes, finished", confirmButtonColor: "#111" });
     if (!ok.isConfirmed) return;
+    await doFinish(c);
+  };
+  const doFinish = async (c) => {
     setBusy(c.jobId);
     try { await finishJob(c.jobId).unwrap(); } catch (ex) { fail(ex, "Could not finish the job."); } finally { setBusy(null); }
   };
@@ -428,6 +440,10 @@ export function BayPanel({ bayId, now, soundOn, compact, wait, top }) {
       {checkJob && (
         <VehicleJobCheckModal key={`vc${checkJob.jobId}`} jobId={checkJob.jobId} container={compact ? panelRef.current : undefined} onHide={() => setCheckJob(null)}
           onSaved={({ stageCompleted }) => { const q = checkJob; setCheckJob(null); if (stageCompleted) doStart(q); }} />
+      )}
+      {teamJob && (
+        <WashTeamInspectionModal key={`tc${teamJob.jobId}`} jobId={teamJob.jobId} container={compact ? panelRef.current : undefined} onHide={() => setTeamJob(null)}
+          onSaved={({ stageCompleted }) => { const c = teamJob; setTeamJob(null); if (stageCompleted) doFinish(c); }} />
       )}
       {inspJob && (
         <InternalInspectionModal key={`ii${inspJob.jobId}`} jobId={inspJob.jobId} onHide={() => setInspJob(null)}

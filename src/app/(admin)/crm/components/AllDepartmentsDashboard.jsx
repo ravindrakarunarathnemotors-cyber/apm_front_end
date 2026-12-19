@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Badge, Button, Card, Col, FormControl, FormSelect, InputGroup, Pagination, ProgressBar, Row, Spinner, Table } from "react-bootstrap";
 import { Icon } from "@iconify/react";
@@ -17,6 +17,37 @@ import { usePermissions } from "./permissionsApi"; // action permissions (button
 import { DEPARTMENTS, getDepartmentUi } from "./departmentConfig";
 
 /* ----------------------------- helpers ----------------------------- */
+// Tablet / desktop: the quick tabs, the filters and the column titles stay on top while the list scrolls.
+// They stop right under the app's fixed top bar: its height is measured on the screen (STICKY_TOP is only the minimum).
+const STICKY_TOP = 0;
+function useStickyTop() {
+  const [top, setTop] = useState(STICKY_TOP);
+  useEffect(() => {
+    const measure = () => {
+      let best = 0;
+      const bar = document.querySelector(".da-stickybar");
+      for (const x of [Math.floor(window.innerWidth * 0.5), Math.floor(window.innerWidth * 0.1)]) {
+        for (const el of document.elementsFromPoint(x, 4)) {
+          if (el.closest(".da-stickybar")) continue;
+          for (let n = el; n && n !== document.body && n !== document.documentElement; n = n.parentElement) {
+            if (bar && n.contains(bar)) break; // a wrapper around the whole page is not a top bar
+            const pos = getComputedStyle(n).position;
+            if (pos !== "fixed" && pos !== "sticky") continue;
+            const r = n.getBoundingClientRect();
+            // only a real top bar counts: it touches the top of the screen and is short
+            if (r.top <= 8 && r.bottom > 20 && r.bottom <= 220) best = Math.max(best, r.bottom);
+          }
+        }
+      }
+      setTop(Math.max(STICKY_TOP, best > 0 ? Math.round(best) - 1 : 0));
+    };
+    measure();
+    const t = setTimeout(measure, 800);
+    window.addEventListener("resize", measure);
+    return () => { clearTimeout(t); window.removeEventListener("resize", measure); };
+  }, []);
+  return top;
+}
 const NONE = "__NONE__"; // jobs that have no department yet (waiting at stage 4)
 const slugOf = (name) => String(name || "").trim().toLowerCase().replace(/\s+/g, "-"); // "Accident Repair" -> /accident-repair
 const isToday = (iso) => !!iso && new Date(iso).toLocaleDateString("sv-SE") === new Date().toLocaleDateString("sv-SE");
@@ -60,8 +91,15 @@ const apptState = (job) => {
 const apptRowClass = (j) => (apptState(j) === "upcoming" ? "da-up" : apptState(j) === "today" ? "da-today" : "");
 
 // "Transferred from Mechanical · JOB-00031": shown on a job that was created by "Transfer to other departments" in another department
-function TransferTag({ job }) {
+function TransferTag({ job, compact }) {
   if (!job?.transferredFromJobNo) return null;
+  if (compact) {
+    return (
+      <div className="da-from" title={`Transferred from ${job.transferredFromDept || "another department"} (${job.transferredFromJobNo})`}>
+        <Icon icon="mdi:swap-horizontal" width="13" height="13" /> From {job.transferredFromDept || "another dept"} · {job.transferredFromJobNo}
+      </div>
+    );
+  }
   return (
     <div className="mt-1" style={{ maxWidth: "100%" }}>
       <span className="d-inline-flex align-items-start gap-1 fw-semibold" style={{ maxWidth: "100%", color: "#334155", background: "#e2e8f0", border: "1px solid #cbd5e1", borderRadius: 8, padding: "2px 7px", fontSize: ".72rem", lineHeight: 1.25, whiteSpace: "normal" }}
@@ -76,7 +114,7 @@ function TransferTag({ job }) {
 /* ----------------------------- small components ----------------------------- */
 function AppointmentCell({ job }) {
   const st = apptState(job);
-  if (!st) return <span className="small text-muted">Walk-in</span>;
+  if (!st) return <span className="da-walk"><Icon icon="mdi:walk" width="14" height="14" /> Walk-in</span>;
   const color = st === "today" ? "#c8102e" : st === "past" ? "#64748b" : "#15803d";
   const d = new Date(`${job.appointmentDate}T00:00:00`);
   const dateText = isNaN(d) ? job.appointmentDate : d.toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" });
@@ -126,7 +164,7 @@ function StageTime({ job, overdueHours }) {
       <Icon icon="mdi:alert-circle" width="14" height="14" /> Overdue · {fmtMins(mins)}
     </span>
   ) : (
-    <span className="small text-muted d-inline-flex align-items-center gap-1"><Icon icon="mdi:timer-sand" width="14" height="14" /> in stage {fmtMins(mins)}</span>
+    <span className="d-inline-flex align-items-center gap-1"><Icon icon="mdi:timer-sand" width="14" height="14" /> {fmtMins(mins)} in stage</span>
   );
 }
 
@@ -217,8 +255,8 @@ function BayBadge({ info }) {
   const t = info.since ? new Date(info.since) : null;
   const when = t && !isNaN(t) ? t.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" }) : "";
   return (
-    <div className="mt-1" title={`${info.bayName || "Bay"}${info.holdReason ? ` · ${info.holdReason}` : ""}`}>
-      <span className="d-inline-flex align-items-start gap-1 small fw-semibold rounded-3 px-2 py-1 lh-sm" style={{ color: m[2], background: m[3] }}>
+    <div title={`${info.bayName || "Bay"}${info.holdReason ? ` · ${info.holdReason}` : ""}`}>
+      <span className="d-inline-flex align-items-start gap-1 fw-semibold rounded-3 px-2 py-1 lh-sm" style={{ color: m[2], background: m[3], fontSize: ".74rem" }}>
         <Icon icon={m[0]} width="14" height="14" className="flex-shrink-0 mt-1" />
         <span>{m[1]}{info.bayName ? ` · ${info.bayName}` : ""}{when ? ` · ${when}` : ""}</span>
       </span>
@@ -226,7 +264,7 @@ function BayBadge({ info }) {
   );
 }
 
-function StageCell({ job, overdueHours, bay }) {
+function StageCell({ job, overdueHours, bay, showDept }) {
   const done = job.status === "COMPLETED", cancelled = job.status === "CANCELLED";
   const live = !done && !cancelled;
   const color = done ? "#16a34a" : cancelled ? "#64748b" : getDepartmentUi(job.departmentName).color;
@@ -234,36 +272,58 @@ function StageCell({ job, overdueHours, bay }) {
   const name = done ? "Completed" : cancelled ? "Cancelled" : (job.stageName ?? "-");
   return (
     <div className="da-stage" style={{ minWidth: 0, maxWidth: "100%" }}>
-      {/* 1. the stage name (wraps inside its own box, never pushes the other lines around) */}
+      {showDept && <div className="mb-1"><DeptBadge name={job.departmentName} /></div>}
+      {/* the stage name in its own box, then ONE line with the stage number and the time in the stage */}
       <div className="d-flex align-items-start gap-2 rounded-3 px-2 py-1 fw-semibold small lh-sm" style={{ color, background: tintOf(color, 11), border: `1px solid ${tintOf(color, 28)}` }}>
         <Icon icon={icon} width="16" height="16" className="flex-shrink-0 mt-1" />
         <span className="text-break">{name}</span>
       </div>
-      {/* 2. small facts, one per line so they always line up */}
       {live && (
-        <div className="d-flex flex-column gap-1 mt-1 align-items-start">
-          <span className="small text-muted">Stage {job.stageNo}</span>
+        <div className="da-meta">
+          <span>Stage {job.stageNo}</span>
           <StageTime job={job} overdueHours={overdueHours} />
         </div>
       )}
-      {job.activationEnabled && (job.activatedAt ? (
-        <span className="d-inline-flex align-items-center gap-1 small fw-semibold rounded-pill px-2 mt-1" title={new Date(job.activatedAt).toLocaleString()} style={{ color: "#15803d", background: "#dcfce7" }}>
-          <Icon icon="mdi:rocket-launch" width="14" height="14" /> Job activated
-        </span>
-      ) : live ? (
-        <span className="d-inline-flex align-items-center gap-1 small rounded-pill px-2 mt-1" style={{ color: "#92400e", background: "#fef3c7" }}>
-          <Icon icon="mdi:rocket-launch-outline" width="14" height="14" /> Not activated
-        </span>
-      ) : null)}
-      {live && <BayBadge info={bay} />}
+      <div className="da-badges">
+        {job.activationEnabled && (job.activatedAt ? (
+          <span className="da-b da-b-ok" title={new Date(job.activatedAt).toLocaleString()}><Icon icon="mdi:rocket-launch" width="13" height="13" /> Activated</span>
+        ) : live ? (
+          <span className="da-b da-b-warn"><Icon icon="mdi:rocket-launch-outline" width="13" height="13" /> Not activated</span>
+        ) : null)}
+        {live && <BayBadge info={bay} />}
+      </div>
     </div>
   );
 }
+
+// the Reports chips can be many: show about two rows, "Show all" opens the rest (works with any chips inside)
+function ReportsBox({ children }) {
+  const ref = useRef(null);
+  const [open, setOpen] = useState(false);
+  const [over, setOver] = useState(false);
+  useEffect(() => { const el = ref.current; if (el) setOver(el.scrollHeight > 64); });
+  return (
+    <div className="da-rep">
+      <div ref={ref} className={`da-rep-in ${open ? "open" : ""}`}>{children}</div>
+      {(over || open) && <button type="button" className="da-rep-t" onClick={() => setOpen((v) => !v)}>{open ? "Show less" : "Show all"}<Icon icon={open ? "mdi:chevron-up" : "mdi:chevron-down"} width="14" height="14" /></button>}
+    </div>
+  );
+}
+// left bar of the row: red = this stage is open too long, green = completed, grey = cancelled (appointment colours win)
+const toneOf = (j, overdueHours) => {
+  if (apptState(j) === "upcoming" || apptState(j) === "today") return "";
+  if (j.status === "COMPLETED") return "da-done";
+  if (j.status === "CANCELLED") return "da-off";
+  const m = minsSince(j.stageStartedAt);
+  return Number.isFinite(m) && m >= (overdueHours || 24) * 60 ? "da-late" : "";
+};
+const initialOf = (n) => (n || "?").trim().charAt(0).toUpperCase();
 
 /* ----------------------------- dashboard ----------------------------- */
 // Overview of every department in one page. Counts: GET /jobs/summary. Table: GET /jobs/page (one page at a time).
 export default function AllDepartmentsDashboard() {
   const router = useRouter();
+  const stickyTop = useStickyTop();
   const [dept, setDept] = useState("ALL");     // department filter ("ALL" or a department name)
   const [status, setStatus] = useState("ALL"); // ALL | IN_PROGRESS | COMPLETED | CANCELLED | TODAY
   const [appointment, setAppointment] = useState(""); // "" | ANY | TODAY | UPCOMING | PAST | NONE
@@ -355,10 +415,62 @@ export default function AllDepartmentsDashboard() {
         .da-filters .input-group .form-control { border-left: 0; border-radius: 0 10px 10px 0; }
         .da-table { border-collapse: separate; border-spacing: 0; width: 100%; font-size: .86rem; table-layout: fixed; }
         .da-table td { overflow-wrap: anywhere; }
+        .da-id { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; margin-bottom: 8px; }
+        .da-when { color: #6b7280; font-size: .74rem; white-space: nowrap; }
+        .da-cust { display: flex; align-items: center; gap: 10px; }
+        .da-cust-t { min-width: 0; flex: 1; line-height: 1.25; } .da-cust-n { font-weight: 700; color: #0f172a; overflow-wrap: anywhere; margin-bottom: 2px; }
+        .da-from { margin-top: 8px; display: flex; align-items: center; gap: 4px; font-size: .72rem; font-weight: 600; color: #475569; background: #f1f5f9; border: 1px solid #e2e8f0; border-radius: 6px; padding: 2px 7px; width: fit-content; max-width: 100%; }
+        .da-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 10px; margin-top: 6px; font-size: .78rem; color: #6b7280; }
+        .da-badges { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; } .da-badges:empty { display: none; }
+        .da-b { display: inline-flex; align-items: center; gap: 4px; border-radius: 999px; padding: 1px 8px; font-size: .74rem; font-weight: 600; }
+        .da-b-ok { color: #15803d; background: #dcfce7; } .da-b-warn { color: #92400e; background: #fef3c7; }
+        .da-walk { display: inline-flex; align-items: center; gap: 4px; color: #9ca3af; font-size: .8rem; }
+        .da-people { display: flex; flex-direction: column; gap: 6px; font-size: .82rem; line-height: 1.3; }
+        .da-people .da-ln { display: flex; align-items: flex-start; gap: 6px; color: #374151; } .da-people .da-ln svg { margin-top: 2px; color: #9ca3af; flex: none; } .da-people .da-ln.sub { color: #6b7280; }
+        .da-rep-in { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 4px; max-height: 62px; overflow: hidden; }
+        .da-rep-in > div { display: flex !important; flex-direction: row !important; flex-wrap: wrap; gap: 4px; }
+        .da-rep-in.open { max-height: none; overflow: visible; }
+        .da-rep-t { border: 0; background: none; padding: 2px 0 0; color: #374151; font-size: .76rem; font-weight: 600; display: inline-flex; align-items: center; gap: 2px; } .da-rep-t:hover { text-decoration: underline; }
+        .da-table tbody tr.da-late td:first-child { box-shadow: inset 3px 0 0 #dc2626; }
+        .da-table tbody tr.da-done td:first-child { box-shadow: inset 3px 0 0 #16a34a; }
+        .da-table tbody tr.da-off td { color: #6b7280; } .da-table tbody tr.da-off td:first-child { box-shadow: inset 3px 0 0 #9ca3af; }
+        .da-m-card.da-late { border-left: 3px solid #dc2626 !important; } .da-m-card.da-done { border-left: 3px solid #16a34a !important; } .da-m-card.da-off { border-left: 3px solid #9ca3af !important; }
+        .da-table td.da-act > div { justify-content: flex-end; }
+        /* desktop: every job is its own card (same five columns as the header line) */
+        .da-jh, .da-jc { display: grid; grid-template-columns: minmax(0, 27fr) minmax(0, 22fr) minmax(0, 17fr) minmax(0, 17fr) minmax(170px, 14fr); column-gap: 16px; }
+        @media (min-width: 768px) { .da-stickybar { position: sticky; top: var(--da-top, 0px); z-index: 15; background: #fff; margin: 0 -8px 8px; padding: 8px 8px 0; box-shadow: 0 8px 10px -8px rgba(15,23,42,.28); } }
+        .da-stickybar .da-chips { padding-bottom: 8px; } .da-stickybar .row { margin-bottom: 8px !important; }
+        .da-jh { padding: 0 18px 8px; color: #6b7280; font-size: .7rem; letter-spacing: .06em; text-transform: uppercase; font-weight: 600; }
+        .da-jc { background: #f1f4f8; border: 1px solid #dde2ea; border-left: 4px solid #e5e7eb; border-radius: 12px; padding: 16px 18px 16px 16px; box-shadow: 0 1px 2px rgba(16,24,40,.05); transition: box-shadow .15s, border-color .15s; font-size: .86rem; overflow-wrap: anywhere; }
+        .da-jc:hover { box-shadow: 0 6px 18px rgba(16,24,40,.12); border-color: #c5ccd8; border-left-color: inherit; }
+        .da-jc.da-up { border-left-color: #16a34a; } .da-jc.da-today { background: #fdf5dc; border-left-color: #c8102e; }
+        .da-jc.da-late { border-left-color: #dc2626; } .da-jc.da-done { border-left-color: #16a34a; } .da-jc.da-off { border-left-color: #9ca3af; color: #6b7280; }
+        .da-lbl { display: none; color: #9ca3af; font-size: .64rem; letter-spacing: .06em; text-transform: uppercase; font-weight: 700; margin-bottom: 4px; }
+        @media (max-width: 1199.98px) {
+          .da-jh { display: none; }
+          .da-lbl { display: block; }
+          .da-jc { grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr) minmax(0, .9fr); column-gap: 14px; row-gap: 8px; padding: 12px 14px 12px 12px; }
+          .da-jc > div:nth-child(4) { grid-column: 1 / span 2; }
+          .da-jc > div:nth-child(4) { grid-column: 1 / -1; }
+          .da-jc > div:nth-child(5) { grid-column: 1 / -1; align-self: stretch; border-top: 1px solid #dde2ea; padding-top: 12px; margin-top: 2px; }
+          .da-jc > div:nth-child(5) .da-act, .da-jc .da-act { justify-content: flex-start; }
+          .da-jc .da-act .jac { justify-content: flex-start !important; gap: 8px !important; width: 100%; }
+          .da-jc .da-id { margin-bottom: 6px; }
+        }
+        /* action buttons: easy to hit with a finger (min 44px high), readable text, clear icons */
+        @media (max-width: 1199.98px), (pointer: coarse) {
+          .da-jc .da-act .btn, .da-jc .da-act .dropdown-toggle { min-height: 44px; min-width: 44px; padding: 0 16px; font-size: .92rem; font-weight: 600; border-radius: 10px; display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
+          .da-jc .da-act .btn svg { width: 20px; height: 20px; }
+          .da-jc .da-act .dropdown-item { min-height: 44px; display: flex; align-items: center; gap: 8px; font-size: .92rem; }
+        }
+        @media (min-width: 1200px) and (pointer: fine) {
+          .da-jc .da-act .btn { min-height: 36px; font-weight: 600; border-radius: 8px; }
+        }
+        .da-jc .da-act { display: flex; justify-content: flex-end; align-items: flex-start; } .da-jc .da-act > div { justify-content: flex-end; flex-wrap: wrap; }
         .da-table td:last-child > div { flex-wrap: wrap; }   /* action buttons wrap instead of overflowing */
-        .da-table thead th { background: #f9fafb; color: #6b7280; font-size: .7rem; letter-spacing: .06em; text-transform: uppercase; font-weight: 600; padding: 10px 10px; border: 0; border-top: 1px solid #e5e7eb; border-bottom: 1px solid #e5e7eb; white-space: nowrap; }
+        .da-table thead th { background: #f9fafb; color: #6b7280; font-size: .7rem; letter-spacing: .06em; text-transform: uppercase; font-weight: 600; padding: 10px 12px; border: 0; border-top: 1px solid #e5e7eb; border-bottom: 1px solid #e5e7eb; white-space: nowrap; }
         .da-table thead th:first-child { border-left: 1px solid #e5e7eb; border-top-left-radius: 10px; } .da-table thead th:last-child { border-right: 1px solid #e5e7eb; border-top-right-radius: 10px; }
-        .da-table tbody td { padding: 12px 10px; border-bottom: 1px solid #f0f1f3; vertical-align: top !important; background: #fff; }
+        .da-table tbody td { padding: 14px 12px; border-bottom: 1px solid #f0f1f3; vertical-align: top !important; background: #fff; }
         .da-table tbody tr:hover td { background: #f9fafb; }
         .da-table tbody tr.da-up td:first-child { box-shadow: inset 3px 0 0 #16a34a; }
         .da-table tbody tr.da-today td { background: #fffbeb; } .da-table tbody tr.da-today:hover td { background: #fef3c7; }
@@ -387,7 +499,7 @@ export default function AllDepartmentsDashboard() {
         .da-sticky { background: #fff; }
         @media (prefers-reduced-motion: reduce) { .da-skel::after { animation: none; } }
         @media (max-width: 767.98px) {
-          .da-sticky { position: sticky; top: 0; z-index: 6; padding: 8px 0; margin-top: -8px; box-shadow: 0 6px 10px -8px rgba(15,23,42,.25); }
+          .da-sticky { position: sticky; top: var(--da-top, 0px); z-index: 6; padding: 8px 0; margin-top: -8px; box-shadow: 0 6px 10px -8px rgba(15,23,42,.25); }
           .da-m-card .btn, .da-m-card .dropdown-toggle { min-height: 44px; font-weight: 600; }
           .da-filter-btn { min-height: 42px; border-radius: 10px; white-space: nowrap; }
           .da-kpi-icon { width: 34px; height: 34px; } .da-kpi-icon svg { width: 18px; height: 18px; }
@@ -476,6 +588,7 @@ export default function AllDepartmentsDashboard() {
       {/* Filters */}
       <Card className="da-page" style={{ borderRadius: 12, border: "1px solid #e5e7eb", boxShadow: "0 1px 2px rgba(16,24,40,.05)" }}>
         <Card.Body className="p-2 p-md-3 da-filters">
+          <div className="da-stickybar" style={{ "--da-top": `${stickyTop}px` }}>
           {/* quick tabs: one tap sets the filters (swipe sideways on a phone) */}
           <div className="da-chips" role="tablist" aria-label="Quick filters">
             {quick.map((c) => (
@@ -529,57 +642,51 @@ export default function AllDepartmentsDashboard() {
               {(dept !== "ALL" || status !== "ALL" || appointment || overdue || q) && <Button size="sm" variant="link" onClick={reset}>Clear</Button>}
             </Col>
           </Row>
+          <div className="da-jh"><span>Job &amp; Customer</span><span>Department &amp; Stage</span><span>Appointment &amp; Team</span><span>Reports</span><span className="text-end">Action</span></div>
+          </div>
 
-          {/* Desktop table */}
-          <div className="d-none d-xl-block">
-            <Table align="middle" className="mb-0 da-table">
-              <thead>
-                <tr><th style={{ width: 124 }}>Job</th><th style={{ width: "17%" }}>Customer / Vehicle</th><th style={{ width: "18%" }}>Department &amp; Stage</th><th style={{ width: "11%" }}>Appointment</th><th style={{ width: "11%" }}>Assigned to</th><th style={{ width: "16%" }}>Reports</th><th className="text-end">Action</th></tr>
-              </thead>
-              <tbody>
-                {loadingFirst && [0, 1, 2, 3, 4, 5].map((n) => (
-                  <tr key={`sk${n}`}>{[70, 150, 160, 100, 110, 110, 110].map((w, i) => <td key={i}><div className="da-skel" style={{ height: 16, width: w, maxWidth: "100%" }} /></td>)}</tr>
-                ))}
-                {!loadingFirst && rows.length === 0 && <tr><td colSpan={7} className="text-center text-muted py-4">No jobs match the filters</td></tr>}
-                {!loadingFirst && pageRows.map((j) => (
-                  <tr key={j.id} className={apptRowClass(j)}>
-                    <td>
+          {/* Tablet + desktop: one card per job (3 columns on a tablet, 5 on a desktop) */}
+          <div className="d-none d-md-block">
+            <div className="d-flex flex-column gap-2">
+              {loadingFirst && [0, 1, 2, 3].map((n) => (
+                <div key={`sk${n}`} className="da-jc">{[150, 130, 100, 110, 110].map((w, i) => <div key={i}><div className="da-skel" style={{ height: 16, width: w, maxWidth: "100%" }} /></div>)}</div>
+              ))}
+              {!loadingFirst && rows.length === 0 && <div className="text-center text-muted py-4">No jobs match the filters</div>}
+              {!loadingFirst && pageRows.map((j) => (
+                <div key={j.id} className={`da-jc ${apptRowClass(j)} ${toneOf(j, overdueHours)}`}>
+                  <div>
+                    <div className="da-id">
                       <span className="da-jobno">{j.jobNo}</span>
-                      <TransferTag job={j} />
-                      <div><small className="text-muted">{j.createdAt ? new Date(j.createdAt).toLocaleDateString("en-GB", { day: "2-digit", month: "short" }) : "-"}</small></div>
-                      {j.updatedAt && <div><small className="text-muted" title="Last updated">upd. {ago(j.updatedAt)} ago</small></div>}
-                    </td>
-                    <td>
-                      <div className="d-flex align-items-center gap-2">
-                        <span className="da-avatar">{(j.customerName || "?").trim().charAt(0).toUpperCase()}</span>
-                        <div className="lh-sm flex-grow-1" style={{ minWidth: 0 }}>
-                          <div className="fw-bold text-break" style={{ color: "#0f172a" }}>{j.customerName}</div>
-                          {j.regNo ? <span className="da-plate mt-1">{j.regNo}</span> : <small className="text-muted">-</small>}
-                        </div>
-                        <ContactButtons job={j} size={32} />
+                      <span className="da-when" title={j.updatedAt ? `Last updated ${ago(j.updatedAt)} ago` : ""}>{j.createdAt ? new Date(j.createdAt).toLocaleDateString("en-GB", { day: "2-digit", month: "short" }) : "-"}{j.updatedAt ? ` · upd ${ago(j.updatedAt)} ago` : ""}</span>
+                    </div>
+                    <div className="da-cust">
+                      <span className="da-avatar">{initialOf(j.customerName)}</span>
+                      <div className="da-cust-t">
+                        <div className="da-cust-n">{j.customerName}</div>
+                        {j.regNo ? <span className="da-plate">{j.regNo}</span> : <small className="text-muted">-</small>}
                       </div>
-                    </td>
-                    <td>
-                      <div className="mb-2"><DeptBadge name={j.departmentName} /></div>
-                      <StageCell job={j} overdueHours={overdueHours} bay={bayStatus?.[j.id]} />
-                    </td>
-                    <td><AppointmentCell job={j} /></td>
-                    <td className="small lh-sm">
-                      <div className="d-flex align-items-start gap-1"><Icon icon="mdi:account-tie-outline" width="15" height="15" className="text-muted mt-1 flex-shrink-0" /><span className="text-break">{j.consultantName || "-"}</span></div>
-                      {(j.teamName || j.bayName) && (
-                        <div className="d-flex align-items-start gap-1 mt-1 text-muted"><Icon icon="mdi:account-group-outline" width="15" height="15" className="mt-1 flex-shrink-0" /><span className="text-break">{[j.teamName, j.bayName].filter(Boolean).join(" · ")}</span></div>
-                      )}
-                    </td>
-                    <td><JobReportsCell rep={reports?.[j.id]} onSheet={(id) => setSheetJobId(id || j.id)} onInvoice={(id) => setInvoiceJobId(id || j.id)} /></td>
-                    <td className="text-end"><JobActionsCell job={j} /></td>
-                  </tr>
-                ))}
-              </tbody>
-            </Table>
+                      <ContactButtons job={j} size={32} />
+                    </div>
+                    <TransferTag job={j} compact />
+                  </div>
+                  <div><span className="da-lbl">Stage</span><StageCell job={j} showDept overdueHours={overdueHours} bay={bayStatus?.[j.id]} /></div>
+                  <div>
+                    <span className="da-lbl">Appointment &amp; team</span>
+                    <div className="da-people">
+                      <AppointmentCell job={j} />
+                      <div className="da-ln"><Icon icon="mdi:account-tie-outline" width="15" height="15" /><span className="text-break">{j.consultantName || "-"}</span></div>
+                      {(j.teamName || j.bayName) && <div className="da-ln sub"><Icon icon="mdi:account-group-outline" width="15" height="15" /><span className="text-break">{[j.teamName, j.bayName].filter(Boolean).join(" · ")}</span></div>}
+                    </div>
+                  </div>
+                  <div><span className="da-lbl">Reports</span><ReportsBox><JobReportsCell rep={reports?.[j.id]} onSheet={(id) => setSheetJobId(id || j.id)} onInvoice={(id) => setInvoiceJobId(id || j.id)} /></ReportsBox></div>
+                  <div className="da-act"><JobActionsCell job={j} /></div>
+                </div>
+              ))}
+            </div>
           </div>
 
           {/* Mobile / tablet cards: job no + plate + stage + time in stage, one tap to call / WhatsApp, one main action button */}
-          <div className="d-xl-none d-flex flex-column gap-2">
+          <div className="d-md-none d-flex flex-column gap-2">
             {loadingFirst && [0, 1, 2].map((n) => (
               <Card key={`msk${n}`} className="da-m-card"><Card.Body className="d-flex flex-column gap-2">
                 <div className="da-skel" style={{ height: 20, width: "55%" }} />
@@ -590,7 +697,7 @@ export default function AllDepartmentsDashboard() {
             ))}
             {!loadingFirst && rows.length === 0 && <div className="text-center text-muted py-4">No jobs match the filters</div>}
             {!loadingFirst && pageRows.map((j) => (
-              <Card key={j.id} className={`da-m-card ${apptRowClass(j)}`}>
+              <Card key={j.id} className={`da-m-card ${apptRowClass(j)} ${toneOf(j, overdueHours)}`}>
                 <Card.Body className="py-2">
                   <div className="d-flex justify-content-between align-items-center gap-2 flex-wrap">
                     <div className="d-flex align-items-center gap-2 flex-wrap">
@@ -608,8 +715,7 @@ export default function AllDepartmentsDashboard() {
                     <ContactButtons job={j} size={44} />
                   </div>
                   {j.appointmentDate && <div className="mt-2"><AppointmentCell job={j} /></div>}
-                  <div className="my-2 d-flex flex-wrap align-items-center gap-2"><DeptBadge name={j.departmentName} /></div>
-                  <StageCell job={j} overdueHours={overdueHours} bay={bayStatus?.[j.id]} />
+                  <div className="mt-2"><StageCell job={j} showDept overdueHours={overdueHours} bay={bayStatus?.[j.id]} /></div>
                   {reports?.[j.id] && (reports[j.id].sheet || reports[j.id].estimateBefore || reports[j.id].estimateApproved || reports[j.id].clientPartsToken || reports[j.id].invoice || reports[j.id].scanner?.length > 0) && (
                     <div className="mt-2"><div className="small fw-semibold text-muted text-uppercase mb-1" style={{ fontSize: ".66rem", letterSpacing: ".06em" }}>Reports</div><JobReportsCell rep={reports[j.id]} onSheet={(id) => setSheetJobId(id || j.id)} onInvoice={(id) => setInvoiceJobId(id || j.id)} /></div>
                   )}

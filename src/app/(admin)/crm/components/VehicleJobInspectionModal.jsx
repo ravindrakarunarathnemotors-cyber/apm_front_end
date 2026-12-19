@@ -17,6 +17,7 @@ import {
 } from "@/store/features/apiSlice";
 import SparePartsSections from "./SparePartsSections";
 import InvoiceModal from "./InvoiceModal";
+import CustomerApprovalModal from "./CustomerApprovalModal";   // opened only to preview the estimate (estimateOnly)
 import { useSetJobSpareMarkupMutation } from "./priceAdjustmentApi";
 import { useLazyGetInspectionHistoryQuery } from "./inspectionHistoryApi";
 import InspectionSheetModal from "./InspectionSheetModal";   // "Create inspection sheet" (fluid + key inspections, print / PDF)
@@ -439,6 +440,7 @@ export default function VehicleJobInspectionModal({ jobId, onHide, onSaved }) {
   const [showSub, setShowSub] = useState(false);
   // spare parts are recorded in this window too (departments with a spare parts stage right after the inspection)
   const { data: spData } = useGetSparePartsQuery(jobId, { skip: !jobId });
+  const [showEstimate, setShowEstimate] = useState(false);   // the estimate, as the Customer Approval window shows it
   const [showAdj, setShowAdj] = useState(false); // Repair list: show the actual price / increase lines under the adjusted prices (default off)
   const [showAdjSpare, setShowAdjSpare] = useState(false); // Spare parts: its own switch
   const [updateQty] = useUpdateRepairQtyMutation();
@@ -946,6 +948,16 @@ export default function VehicleJobInspectionModal({ jobId, onHide, onSaved }) {
               </div>
             </Card>
 
+            {/* Spare parts (Spare Part Review & Order is part of this window) */}
+            <div data-vj="spare"><SparePartsSections jobId={jobId} readOnly={readOnly} markupPercent={sparePct} showAdjDetails={showAdjSpare} warrantyOn={wOn}
+              adjustment={(
+                <PriceAdjust title="Price adjustment · Spare parts" sub={`Added to every spare part and quotation${data?.sparePercentSame ? " · now the same as the repair adjustment" : ""}`}
+                  value={data?.sparePercentSame ? "same" : String(sparePct)}
+                  options={[{ value: "same", label: `Same as repair (${pct === 0 ? "None" : `+${pct}%`})` }, ...sparePctOptions.map((p) => ({ value: String(p), label: p === 0 ? "None" : `+${p}%` }))]}
+                  onChange={(v) => changeSpareMarkup(v)} disabled={readOnly || savingSpareMarkup} busy={savingSpareMarkup} base={spareBase} final={spareGross} pctNow={sparePct}
+                  showAdj={showAdjSpare} onShowAdj={setShowAdjSpare} switchId="pa-show-spare" empty={!spData || ((spData.items || []).length + (spData.quotes || []).length) === 0} />
+              )} /></div>
+
             {/* Repair types */}
             <Card title="Select type of repair" icon="mdi:wrench-cog-outline" color="#ea580c" defaultOpen done={tickedCount > 0} summary={`${shownGroups.length} type(s) · ${tickedCount} child type(s) ticked`} hint={shownGroups.length ? "The types from the complaint are selected for you. Tick the child types that apply: each one is added to the Repair list with its price." : undefined}>
               {shownGroups.length > 0 ? (
@@ -989,7 +1001,7 @@ export default function VehicleJobInspectionModal({ jobId, onHide, onSaved }) {
                                       id={`rt-${c.id}`}
                                       checked={isOn(c)}
                                       disabled={readOnly}
-                                      onChange={() => toggleChild(c)}
+                                      onChange={() => { if (!openGroups[g.parent]) setOpenGroups((m) => ({ ...m, [g.parent]: true })); toggleChild(c); }}   /* the list stays open while ticking; "Done" closes it */
                                       label={<span className="d-inline-flex align-items-center gap-2">{c.name}{c.price != null && <Badge bg="success-subtle" text="success-emphasis" className="fw-normal">{money(c.price)}</Badge>}</span>}
                                     />
                                   </Col>
@@ -1154,18 +1166,7 @@ export default function VehicleJobInspectionModal({ jobId, onHide, onSaved }) {
               )}
             </Card>
 
-            {/* Signature */}
-            {/* Spare parts (Spare Part Review & Order is part of this window) */}
-            <div data-vj="spare"><SparePartsSections jobId={jobId} readOnly={readOnly} markupPercent={sparePct} showAdjDetails={showAdjSpare} warrantyOn={wOn}
-              adjustment={(
-                <PriceAdjust title="Price adjustment · Spare parts" sub={`Added to every spare part and quotation${data?.sparePercentSame ? " · now the same as the repair adjustment" : ""}`}
-                  value={data?.sparePercentSame ? "same" : String(sparePct)}
-                  options={[{ value: "same", label: `Same as repair (${pct === 0 ? "None" : `+${pct}%`})` }, ...sparePctOptions.map((p) => ({ value: String(p), label: p === 0 ? "None" : `+${p}%` }))]}
-                  onChange={(v) => changeSpareMarkup(v)} disabled={readOnly || savingSpareMarkup} busy={savingSpareMarkup} base={spareBase} final={spareGross} pctNow={sparePct}
-                  showAdj={showAdjSpare} onShowAdj={setShowAdjSpare} switchId="pa-show-spare" empty={!spData || ((spData.items || []).length + (spData.quotes || []).length) === 0} />
-              )} /></div>
-
-            <Card anchor="sign" title="Signature of Head mechanic" icon="mdi:draw" color="#d97706" done={signed} summary={signed ? `Signed by ${data.inspection.signedByName}` : "Not signed yet"} hint={signed ? "Signed" : "Select the head mechanic, draw the signature and press Sign & complete."}>
+            <Card anchor="sign" title="Signature of Head mechanic" icon="mdi:draw" color="#d97706" right={<Button size="sm" variant="outline-dark" onClick={() => setShowEstimate(true)}><Icon icon="mdi:file-document-outline" width="16" height="16" /> View estimate</Button>} done={signed} summary={signed ? `Signed by ${data.inspection.signedByName}` : "Not signed yet"} hint={signed ? "Signed" : "Select the head mechanic, draw the signature and press Sign & complete."}>
               <div className="mb-2"><EmployeePicker value={signer} onChange={setSigner} employees={people} disabled={readOnly || signed} /></div>
               {signed
                 ? (data.inspection.signatureImage ? <img src={data.inspection.signatureImage} alt="Head mechanic signature" style={{ maxWidth: "100%", height: 100, border: "1px solid #e2e8f0", borderRadius: 8, background: "#fff" }} /> : null)
@@ -1191,6 +1192,7 @@ export default function VehicleJobInspectionModal({ jobId, onHide, onSaved }) {
       </Modal.Footer>
     </Modal>
       {showSheet && <InspectionSheetModal jobId={jobId} onHide={() => setShowSheet(false)} />}
+      {showEstimate && <CustomerApprovalModal key={`est${jobId}`} jobId={jobId} estimateOnly onHide={() => setShowEstimate(false)} />}
       {invoiceJobId && <InvoiceModal key={`inv${invoiceJobId}`} jobId={invoiceJobId} onHide={() => setInvoiceJobId(null)} />}
     </>
   );

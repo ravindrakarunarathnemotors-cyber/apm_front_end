@@ -314,7 +314,7 @@ export default function JobActionsCell({ job, block = false }) {
           {others.length > 0 && <ActionMenu id={`more-m-${job.id}`} actions={others} label="More" icon="mdi:dots-horizontal" block />}
         </div>
       ) : (
-        <div className="d-flex gap-1 justify-content-end align-items-center">
+        <div className="jac d-flex flex-wrap gap-1 justify-content-end align-items-center">
           {waitingForDepartment && <PreDepartmentActions job={job} block={block} />}
           {current && (
             <Button size="sm" variant={current.variant || "primary"} className="text-nowrap" onClick={current.run}>
@@ -326,7 +326,11 @@ export default function JobActionsCell({ job, block = false }) {
             <Icon icon={extra.icon} width="18" height="18" /> {extra.label}
           </Button>
         )}
-          <ActionMenu id={`all-${job.id}`} actions={[...others, { key: "view", label: "View", icon: "mdi:eye-outline", run: () => setViewOpen(true) }]} />
+          {/* View is a real button (not hidden in the menu): easy to find and to tap on a tablet */}
+          <Button size="sm" variant="outline-primary" className="text-nowrap" onClick={() => setViewOpen(true)} title="View job details">
+            <Icon icon="mdi:eye-outline" width="18" height="18" /> View
+          </Button>
+          {others.length > 0 && <ActionMenu id={`all-${job.id}`} actions={others} />}
         </div>
       )}
 

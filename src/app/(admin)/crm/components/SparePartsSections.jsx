@@ -163,7 +163,7 @@ export default function SparePartsSections({ jobId, readOnly: lockedByParent, ma
 
   const [showManual, setShowManual] = useState(false);
   const [manual, setManual] = useState({ name: "", brand: "", quality: "", qty: "1", unitPrice: "" });
-  const [quote, setQuote] = useState({ description: "", photoUrl: "", photoName: "" });
+  const [quote, setQuote] = useState({ description: "", qty: "1", photoUrl: "", photoName: "" });
   const [uploading, setUploading] = useState(false);
   const [showPrev, setShowPrev] = useState(true);
   const setError = (m) => { if (m) Swal.fire({ title: "Please check", text: m, icon: "error", confirmButtonText: "OK", confirmButtonColor: "#111" }); };
@@ -221,7 +221,9 @@ export default function SparePartsSections({ jobId, readOnly: lockedByParent, ma
   const addQuoteReq = async () => {
     setError("");
     if (!quote.description.trim()) return setError("Add a description of the item.");
-    try { await addQuote({ jobId, photoUrl: quote.photoUrl || undefined, description: quote.description.trim() }).unwrap(); setQuote({ description: "", photoUrl: "", photoName: "" }); } catch (ex) { fail(ex, "Could not add the request."); }
+    const qn = Number(quote.qty || 1);
+    if (!(qn > 0)) return setError("Enter a valid quantity.");
+    try { await addQuote({ jobId, photoUrl: quote.photoUrl || undefined, description: quote.description.trim(), qty: qn }).unwrap(); setQuote({ description: "", qty: "1", photoUrl: "", photoName: "" }); } catch (ex) { fail(ex, "Could not add the request."); }
   };
 
   // a quotation request can be removed at any stage; one that Inventory already has (or has quoted) asks first
@@ -384,7 +386,7 @@ export default function SparePartsSections({ jobId, readOnly: lockedByParent, ma
               <Card title="Request quotation from third parties" icon="mdi:storefront-outline" color="#0891b2" done={data.quotes.length > 0} summary={`${data.quotes.length} request(s)`} hint="Item photo + description. It is uploaded to the ERP and Inventory & Spare Parts is notified to answer with a price.">
                 {!readOnly && (
                   <div className="row g-2 align-items-end mb-2">
-                    <div className="col-md-4">
+                    <div className="col-md-3">
                       <Form.Label className="small fw-semibold mb-1">Item photo</Form.Label>
                       <div className="d-flex align-items-center gap-2">
                         <Button size="sm" variant="outline-primary" disabled={uploading} onClick={() => photoRef.current?.click()}>{uploading ? <Spinner size="sm" /> : <Icon icon="mdi:camera-outline" width="16" height="16" />} {quote.photoUrl ? "Change photo" : "Take / choose photo"}</Button>
@@ -392,17 +394,21 @@ export default function SparePartsSections({ jobId, readOnly: lockedByParent, ma
                         {quote.photoUrl && <img src={quote.photoUrl} alt="" style={{ height: 38, borderRadius: 4 }} />}
                       </div>
                     </div>
-                    <div className="col-md-6">
+                    <div className="col-md-4">
                       <Form.Label htmlFor="sp-qdesc" className="small fw-semibold mb-1">Description <span className="text-danger">*</span></Form.Label>
                       <FormControl id="sp-qdesc" as="textarea" rows={2} size="sm" maxLength={1000} placeholder="Describe the part you need a price for (name, vehicle, any details)" value={quote.description} onChange={(e) => setQuote({ ...quote, description: e.target.value })} />
                     </div>
-                    <div className="col-md-2 d-grid"><Button size="sm" variant={draftQuote() ? "warning" : "primary"} disabled={quoting} onClick={addQuoteReq}><Icon icon="mdi:plus" width="16" height="16" /> Add request</Button>{draftQuote() && <small className="text-warning-emphasis mt-1" style={{ fontSize: ".72rem", lineHeight: 1.2 }}>Not added yet - press Add request</small>}</div>
+                    <div className="col-md-2 col-4">
+                      <Form.Label htmlFor="sp-qqty" className="small fw-semibold mb-1">Qty <span className="text-danger">*</span></Form.Label>
+                      <FormControl id="sp-qqty" size="sm" type="number" min="1" step="any" placeholder="1" value={quote.qty} onChange={(e) => setQuote({ ...quote, qty: e.target.value })} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); addQuoteReq(); } }} />
+                    </div>
+                    <div className="col-md-3 d-grid"><Button size="sm" variant={draftQuote() ? "warning" : "primary"} disabled={quoting} onClick={addQuoteReq}><Icon icon="mdi:plus" width="16" height="16" /> Add request</Button>{draftQuote() && <small className="text-warning-emphasis mt-1" style={{ fontSize: ".72rem", lineHeight: 1.2 }}>Not added yet - press Add request</small>}</div>
                   </div>
                 )}
                 {data.quotes.length === 0 ? <div className="small text-muted">No quotation requests.</div> : data.quotes.map((q) => (
                   <div key={q.id} className="d-flex align-items-center gap-2 border-top py-1">
                     {q.photoUrl ? <a href={q.photoUrl} target="_blank" rel="noopener noreferrer"><img src={q.photoUrl} alt="" style={{ height: 40, width: 40, objectFit: "cover", borderRadius: 4 }} /></a> : <Icon icon="mdi:image-off-outline" width="28" height="28" className="text-muted" />}
-                    <div className="flex-grow-1">{q.description}<div className="small"><Badge bg={QUOTE_BADGE[q.status][0]}>{QUOTE_BADGE[q.status][1]}</Badge>{q.quotedPrice != null && <strong className="ms-2">{money(q.quotedPrice)}</strong>}{q.quotedNote && <span className="text-muted ms-2">{q.quotedNote}</span>}</div></div>
+                    <div className="flex-grow-1">{q.description}<div className="small"><Badge bg="light" text="dark" className="border me-1">Qty {q.qty ?? 1}</Badge><Badge bg={QUOTE_BADGE[q.status][0]}>{QUOTE_BADGE[q.status][1]}</Badge>{q.quotedPrice != null && <strong className="ms-2">{money(q.quotedPrice)}</strong>}{q.quotedNote && <span className="text-muted ms-2">{q.quotedNote}</span>}</div></div>
                     {!readOnly && <Button size="sm" variant="outline-danger" title="Remove this request" aria-label="Remove this request" onClick={() => dropQuote(q)}><Icon icon="mdi:delete-outline" width="16" height="16" /></Button>}
                   </div>
                 ))}

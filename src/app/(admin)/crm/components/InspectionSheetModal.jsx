@@ -7,7 +7,7 @@ import Swal from "sweetalert2";
 import { useGetEmployeesQuery } from "@/store/features/apiSlice";
 import { LH_CSS, onLetterhead } from "./letterheadAssets";
 import { savePdf } from "./estimatePdf";   // PDF download (same tool as the estimate)   // the company letterhead (same as the Invoice / Estimate)
-import { useGetInspectionSheetQuery, useSaveInspectionSheetMutation } from "./inspectionSheetApi";
+import { useGetInspectionSheetQuery, useSaveInspectionSheetMutation, useSendInspectionSheetMutation } from "./inspectionSheetApi";
 
 // Inspection sheet of a job (opened from Vehicle Job Inspection > "Create inspection sheet"):
 // Section A fluid inspection + fluid details, Section B other key inspections, notes, confirmation. Save, Print / PDF.
@@ -58,17 +58,19 @@ const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<
 // the sheet as a full HTML document (letterhead + only the selected items). Used for Print and for the PDF download.
 function buildSheetHtml(job, d) {
   const B_PRINT = B_OPTS.filter(([k]) => k !== "NA");   // N/A items are not printed, so the column is not needed
-  const box = (on) => (on ? "&#9746;" : "&#9744;");
+  // a drawn box (SVG, so it prints / saves the same everywhere): the selected answer is a filled square with a white tick in its own colour, the others an empty square
+  const TICK = { OK: "#15803d", TOP_UP: "#d97706", CHANGED: "#2563eb", ATTENTION: "#d97706", DEFECTIVE: "#dc2626" };
+  const box = (on, k) => `<svg width="16" height="16" viewBox="0 0 16 16" style="vertical-align:middle" xmlns="http://www.w3.org/2000/svg">${on ? `<rect x="0.5" y="0.5" width="15" height="15" rx="2" fill="${TICK[k] || "#111"}"/><path d="M3.6 8.4 6.6 11.4 12.4 4.6" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>` : '<rect x="0.75" y="0.75" width="14.5" height="14.5" rx="2" fill="#fff" stroke="#6b7280" stroke-width="1.3"/>'}</svg>`;
   // only the items that were selected are printed (items left empty or marked N/A are left out; the item numbers stay the same)
   const shown = (sec, items) => items.map((t, i) => ({ t, n: i + 1, x: d[sec][i + 1] || {} })).filter(({ x }) => x.r && x.r !== "NA");
   const rowsA = shown("a", A_ITEMS).map(({ t, n, x }) => {
     const i = n - 1;
-    return `<tr><td class="c">${i + 1}</td><td>${esc(t)}</td>${A_OPTS.map(([k]) => `<td class="c">${box(x.r === k)}</td>`).join("")}<td>${esc(x.n)}</td></tr>`;
+    return `<tr><td class="c">${i + 1}</td><td>${esc(t)}</td>${A_OPTS.map(([k]) => `<td class="c">${box(x.r === k, k)}</td>`).join("")}<td>${esc(x.n)}</td></tr>`;
   }).join("");
   const rowsF = FLUID.filter(([k]) => d.fluid[k]).map(([k, l]) => `<tr><td></td><td>${esc(l)}</td><td colspan="4">${esc(d.fluid[k])}</td></tr>`).join("");
   const rowsB = shown("b", B_ITEMS).map(({ t, n, x }) => {
     const i = n - 1;
-    return `<tr><td class="c">${i + 1}</td><td>${esc(t)}</td>${B_PRINT.map(([k]) => `<td class="c">${box(x.r === k)}</td>`).join("")}<td>${esc(x.n)}</td></tr>`;
+    return `<tr><td class="c">${i + 1}</td><td>${esc(t)}</td>${B_PRINT.map(([k]) => `<td class="c">${box(x.r === k, k)}</td>`).join("")}<td>${esc(x.n)}</td></tr>`;
   }).join("");
   const html = `<!doctype html><html><head><meta charset="utf-8"><title>Inspection sheet ${esc(job.jobNo)}</title><style>
     body{font-family:Arial,Helvetica,sans-serif;font-size:11px;color:#111;margin:0}
@@ -158,6 +160,7 @@ const EMPTY = { a: {}, fluid: {}, b: {}, notes: "", headMechanic: "", supervisor
 export default function InspectionSheetModal({ jobId, onHide }) {
   const { data, isLoading, isError, error } = useGetInspectionSheetQuery(jobId, { skip: !jobId, refetchOnMountOrArgChange: true });
   const [save, { isLoading: saving }] = useSaveInspectionSheetMutation();
+  const [sendSheet, { isLoading: sending }] = useSendInspectionSheetMutation();
   const [d, setD] = useState(EMPTY);
   const [dirty, setDirty] = useState(false);
   const [pdfBusy, setPdfBusy] = useState(false);
@@ -185,6 +188,19 @@ export default function InspectionSheetModal({ jobId, onHide }) {
     catch (ex) { Swal.fire({ title: "Please check", text: ex?.data?.message || "Could not save the sheet.", icon: "error", confirmButtonColor: "#111" }); return false; }
   };
   const doPrint = () => { if (!printSheet(data.job, d)) Swal.fire({ title: "Pop-up blocked", text: "Allow pop-ups for this site, then press Print again.", icon: "info", confirmButtonColor: "#111" }); };
+  const doSend = async () => {
+    if (dirty && !(await doSave())) return;   // the saved sheet is the one the customer gets
+    const ask = await Swal.fire({
+      title: "Send to the customer?", text: "The customer gets an SMS with a link to this inspection sheet.", input: "text", inputLabel: "Another mobile number (optional)", inputPlaceholder: "Leave empty to use the customer's number",
+      showCancelButton: true, confirmButtonText: "Send SMS", confirmButtonColor: "#111",
+    });
+    if (!ask.isConfirmed) return;
+    try {
+      const r = await sendSheet({ jobId, html: buildSheetHtml(data.job, d), phone: String(ask.value || "").trim() || undefined }).unwrap();
+      if (r?.sms?.sent) Swal.fire({ title: "SMS sent", text: r.to ? `Sent to ${r.to}` : "", icon: "success", timer: 1600, showConfirmButton: false });
+      else Swal.fire({ title: "SMS not sent", text: r?.sms?.error || "The SMS could not be sent.", icon: "error", confirmButtonColor: "#111" });
+    } catch (ex) { Swal.fire({ title: "Please check", text: ex?.data?.message || "Could not send the sheet.", icon: "error", confirmButtonColor: "#111" }); }
+  };
   const doPdf = async () => {
     setPdfBusy(true);
     try { await savePdf(buildSheetHtml(data.job, d), `Inspection-Sheet-${data.job.jobNo}`, { letterhead: true }); } finally { setPdfBusy(false); }
@@ -247,6 +263,7 @@ export default function InspectionSheetModal({ jobId, onHide }) {
         .is-modal .modal-content { border: 0; border-radius: 14px; overflow: hidden; box-shadow: 0 24px 60px -18px rgba(0,0,0,.55); }
         .is-modal .is-head { background: #0f172a; color: #fff; border: 0; padding: 14px 24px; }
         .is-modal .modal-body { background: #f1f5f9; padding: 20px 24px; }
+        .swal2-container { z-index: 3000 !important; }   /* the pop-ups (send, saved, close) must show ABOVE this window (it is at 1065) */
         .is-modal .modal-footer { background: #fff; border-top: 1px solid #e2e8f0; padding: 12px 24px; }
         .is-modal .modal-footer .btn { min-height: 42px; border-radius: 8px; padding: 0 20px; font-weight: 600; }
         .is-info { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 0; background: #fff; border: 1px solid #cbd5e1; border-radius: 10px; margin-bottom: 16px; overflow: hidden; }
@@ -355,6 +372,7 @@ export default function InspectionSheetModal({ jobId, onHide }) {
           <>
             <Button variant="outline-dark" disabled={pdfBusy} onClick={doPdf}>{pdfBusy ? <Spinner size="sm" /> : <Icon icon="mdi:file-download-outline" />} Download PDF</Button>
             <Button variant="outline-dark" onClick={doPrint}><Icon icon="mdi:printer-outline" /> Print</Button>
+            <Button variant="outline-dark" disabled={sending} onClick={doSend} title={data.sharedAt ? `Last sent to ${data.sharedTo || "the customer"} on ${new Date(data.sharedAt).toLocaleString()}` : "Send the link of this sheet to the customer by SMS"}>{sending ? <Spinner size="sm" /> : <Icon icon="mdi:message-text-outline" />} {data.sharedAt ? "Send again" : "Send to customer"}</Button>
             <Button variant="dark" disabled={saving} onClick={doSave}>{saving ? <Spinner size="sm" /> : <Icon icon="mdi:file-plus-outline" />} {data.updatedAt ? "Update sheet" : "Create sheet"}</Button>
           </>
         )}

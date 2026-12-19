@@ -16,7 +16,7 @@ import {
 import { usePermissions } from "./permissionsApi";
 
 // Wash "Team Self-Inspection": team inspection sheet + floor mats, Transferred to Vacuum and Drying Area (Yes / No = rewash),
-// Team Head inspection and the Team Leader signature (select + drawn).
+// and the Team Leader signature (select + drawn).
 // Props: jobId (null = closed), onHide, onSaved?({ jobId, stageCompleted })
 
 // hand-drawn signature (mouse / finger / pen). onChange(dataUrl | "")
@@ -226,7 +226,6 @@ function TeamForm({ data, onHide, onSaved, reload }) {
 
   const [checked, setChecked] = useState(() => items.filter((i) => i.checked).map((i) => i.id));
   const [transferred, setTransferred] = useState(saved?.transferred ?? null); // true | false | null
-  const [headChecked, setHeadChecked] = useState(Boolean(saved?.teamHeadChecked));
   const [signName, setSignName] = useState(saved?.signedByName || "");
   const [signature, setSignature] = useState("");
   const { data: employeeRows = [] } = useGetEmployeesQuery();
@@ -249,12 +248,11 @@ function TeamForm({ data, onHide, onSaved, reload }) {
   const readOnly = !canRecord;
   const busy = saving || rewashing;
 
-  useEffect(() => { if (!all && headChecked) setHeadChecked(false); }, [all]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (tick) errRef.current?.scrollIntoView({ behavior: "smooth", block: "center" }); }, [tick]);
 
   const fail = (m) => { setError(m); setTick((t) => t + 1); };
   const toggle = (id) => { setError(""); setChecked((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...p, id])); };
-  const setAll = (on) => { setError(""); setChecked(on ? items.map((i) => i.id) : []); if (!on) setHeadChecked(false); };
+  const setAll = (on) => { setError(""); setChecked(on ? items.map((i) => i.id) : []); };
 
   const submit = async (complete) => {
     setError("");
@@ -267,7 +265,7 @@ function TeamForm({ data, onHide, onSaved, reload }) {
     }
     try {
       const res = await save({
-        jobId: job.id, checkedItemIds: checked.filter((id) => validIds.has(id)), transferred, teamHeadChecked: all,   // the separate Team Head switch was removed: ticking every item counts as the head inspection
+        jobId: job.id, checkedItemIds: checked.filter((id) => validIds.has(id)), transferred, teamHeadChecked: complete ? true : Boolean(saved?.teamHeadChecked),
         signedByName: signName, signatureImage: complete && signature ? signature : undefined, complete,
       }).unwrap();
       await Swal.fire({
@@ -400,7 +398,7 @@ function TeamForm({ data, onHide, onSaved, reload }) {
           )}
         </div>
 
-        {/* Team head inspection + signature */}
+        {/* Team Leader signature */}
         <div className="jc-card">
           <div className="jc-title mb-2"><Icon icon="mdi:draw-pen" width="20" height="20" /> Signature of Team Leader</div>
           <div className="mb-2"><EmployeePicker value={signName} onChange={(v) => { setSignName(v); setError(""); }} employees={people} disabled={readOnly} /></div>
@@ -434,10 +432,11 @@ function TeamForm({ data, onHide, onSaved, reload }) {
 }
 
 /* ----------------------------- the window ----------------------------- */
-export default function WashTeamInspectionModal({ jobId, onHide, onSaved }) {
+// container (optional): an element to open the window INSIDE (Bays board: only in that bay's column)
+export default function WashTeamInspectionModal({ jobId, onHide, onSaved, container }) {
   const { data, isLoading, isError, error, refetch } = useGetTeamCheckQuery(jobId, { skip: !jobId, refetchOnMountOrArgChange: true });
   return (
-    <Modal show={Boolean(jobId)} onHide={onHide} size="xl" fullscreen="xl-down" scrollable centered backdrop="static" dialogClassName="cm-modal">
+    <Modal show={Boolean(jobId)} onHide={onHide} size="xl" fullscreen="xl-down" scrollable centered backdrop="static" dialogClassName="cm-modal" container={container || undefined}>
       <style>{`
         @media (min-width: 992px) { .modal-dialog.cm-modal { --bs-modal-width: 860px; } }
         .cm-modal .modal-content { border: 0; border-radius: 18px; overflow: hidden; box-shadow: 0 24px 60px -18px rgba(0,0,0,.6); }

@@ -163,7 +163,7 @@ function Choice({ value, onChange, options, disabled }) {
   );
 }
 
-export default function CustomerApprovalModal({ jobId, onHide, onSaved }) {
+export default function CustomerApprovalModal({ jobId, onHide, onSaved, estimateOnly = false }) {   // estimateOnly: just the estimate preview (used by the Vehicle Job Inspection window)
   const { data, isLoading, isError, error: loadError, refetch, isFetching } = useGetCustomerApprovalQuery(jobId, { skip: !jobId, refetchOnMountOrArgChange: true });
   const [save, { isLoading: saving }] = useSaveCustomerApprovalMutation();
   const [complete, { isLoading: completing }] = useCompleteCustomerApprovalMutation();
@@ -999,6 +999,24 @@ ${termsHtml(termsData?.terms?.estimate)}
       </>
     );
   };
+
+  if (estimateOnly) {
+    if (!data || !form) return <Modal show onHide={onHide} centered><Modal.Body className="text-center py-5">{isError ? (loadError?.data?.message || "Could not load the estimate.") : <Spinner />}</Modal.Body></Modal>;
+    return (
+      <Modal show onHide={onHide} size="xl" centered scrollable fullscreen="xl-down" dialogClassName="ca-est-modal">
+        <style>{`@media (max-width: 1199.98px) { .ca-est-modal .ca-est-body { height: calc(100vh - 124px) !important; } }`}</style>
+        <Modal.Header closeButton><Modal.Title className="fs-6 d-flex align-items-center gap-2"><Icon icon="mdi:file-document-outline" width="20" height="20" /> Estimate {job.jobNo}</Modal.Title></Modal.Header>
+        <Modal.Body className="p-0 ca-est-body" style={{ height: "75vh" }}>
+          <iframe title="Estimate" srcDoc={buildEstimateHtml(true)} style={{ width: "100%", height: "100%", border: 0, background: "#fff" }} />
+        </Modal.Body>
+        <Modal.Footer>
+          <Button variant="outline-dark" disabled={pdfBusy} onClick={() => downloadEstimate(true)}>{pdfBusy ? <Spinner size="sm" /> : <Icon icon="mdi:download" width="18" height="18" />} Download PDF</Button>
+          <Button variant="outline-dark" onClick={() => printEstimate(true)}><Icon icon="mdi:printer-outline" width="18" height="18" /> Print</Button>
+          <Button variant="light" onClick={onHide} style={{ border: "1.5px solid #c4c4ca", fontWeight: 600 }}>Close</Button>
+        </Modal.Footer>
+      </Modal>
+    );
+  }
 
   return (
     <Modal show onHide={tryClose} size="xl" centered scrollable fullscreen="lg-down" backdrop="static" enforceFocus={false} dialogClassName="ca-modal">

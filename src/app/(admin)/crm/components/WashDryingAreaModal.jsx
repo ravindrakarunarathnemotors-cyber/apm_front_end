@@ -6,9 +6,7 @@ import { Icon } from "@iconify/react";
 import Swal from "sweetalert2";
 import {
   useAddDryingFluidMutation,
-  useAddDryingItemMutation,
   useGetDryingCheckQuery,
-  useGetDryingItemsQuery,
   useGetDryingPricesQuery,
   useLazySearchDryingFilterPartsQuery,
   useLazySearchDryingFluidPartsQuery,
@@ -17,9 +15,9 @@ import {
   useReceiveDryingRequestMutation,
   useUpdateDryingFilterTypeMutation,
   useUpdateDryingFluidMutation,
-  useUpdateDryingItemMutation,
 } from "./dryingCheckApi";
 import { usePermissions } from "./permissionsApi";
+import ExtraJobScopeModal from "./ExtraJobScopeModal";   // the fluids / filters from the stock are added here
 
 // "Not in stock / manual price" for a replacement filter is switched off for now (set true to bring it back)
 const SHOW_MANUAL_FILTER = false;
@@ -51,17 +49,6 @@ const fluidCost = (f, v) => {
   return fluidAmount(f, l);
 };
 
-const groupItems = (items) => {
-  const groups = [];
-  items.forEach((i) => {
-    const name = i.groupName || "";
-    let g = groups.find((x) => x.name === name);
-    if (!g) { g = { name, items: [] }; groups.push(g); }
-    g.items.push(i);
-  });
-  return groups;
-};
-
 /* ----------------------------- edit the checklist (add / rename / remove) ----------------------------- */
 // small photo of a stock item in the search lists (click to enlarge)
 function PartThumb({ p }) {
@@ -69,87 +56,6 @@ function PartThumb({ p }) {
   return p.imageUrl
     ? <img src={p.imageUrl} alt="" width="48" height="48" className="rounded border flex-shrink-0" style={{ objectFit: "cover", cursor: "zoom-in" }} onClick={open} title="Click to enlarge" />
     : <span className="d-inline-flex align-items-center justify-content-center rounded border bg-light text-muted flex-shrink-0" style={{ width: 48, height: 48 }} title="No photo"><Icon icon="mdi:image-off-outline" width="22" height="22" /></span>;
-}
-
-function ManageItems({ department, onHide }) {
-  const { data, isLoading, isError, error } = useGetDryingItemsQuery(department.id, { refetchOnMountOrArgChange: true });
-  const [addItem, { isLoading: adding }] = useAddDryingItemMutation();
-  const [updateItem] = useUpdateDryingItemMutation();
-  const [name, setName] = useState("");
-  const [group, setGroup] = useState("");
-  const [busy, setBusy] = useState(false);
-  const items = data?.items || [];
-  const groups = [...new Set(items.map((i) => i.groupName).filter(Boolean))];
-
-  const fail = (ex, msg) => Swal.fire({ title: "Failed", text: ex?.data?.message || msg, icon: "error" });
-  const add = async () => {
-    if (!name.trim()) return;
-    try {
-      await addItem({ departmentId: department.id, name, groupName: group }).unwrap();
-      setName("");
-    } catch (ex) { fail(ex, "Could not add the item."); }
-  };
-
-  return (
-    <Modal show onHide={onHide} centered scrollable size="lg" backdrop="static" style={{ zIndex: 1065 }}>
-      <Modal.Header closeButton>
-        <Modal.Title className="fs-5"><Icon icon="mdi:playlist-edit" width="24" height="24" /> Edit checklist · {department.name}</Modal.Title>
-      </Modal.Header>
-      <Modal.Body className="bg-light">
-        <div className="bg-white border rounded-3 p-3 mb-3">
-          <div className="fw-bold mb-2">Add an item</div>
-          <div className="d-flex flex-wrap gap-2">
-            <FormControl style={{ flex: "2 1 220px" }} placeholder="Item (e.g. Door sills dry)" value={name} maxLength={300}
-              onChange={(e) => setName(e.target.value)} onKeyDown={(e) => e.key === "Enter" && add()} />
-            <FormControl style={{ flex: "1 1 160px" }} placeholder="Group (optional)" list="dc-groups" value={group} maxLength={100} onChange={(e) => setGroup(e.target.value)} />
-            <datalist id="dc-groups">{groups.map((g) => <option key={g} value={g} />)}</datalist>
-            <Button variant="dark" onClick={add} disabled={adding || !name.trim()}>
-              <Icon icon="mdi:plus" width="20" height="20" /> {adding ? "Adding..." : "Add"}
-            </Button>
-          </div>
-        </div>
-
-        {isLoading && <div className="text-center text-muted py-3"><Spinner animation="border" size="sm" className="me-2" />Loading...</div>}
-        {isError && <Alert variant="danger">{error?.data?.message || "Could not load the checklist."}</Alert>}
-        <div className="d-grid gap-2">
-          {items.map((i) => (
-            <ItemRow key={`${i.id}-${i.name}-${i.groupName}-${i.isActive}`} item={i} busy={busy} setBusy={setBusy} updateItem={updateItem} fail={fail} />
-          ))}
-        </div>
-        <div className="small text-muted mt-3">
-          Rename = alternate an item. Remove hides it from new inspections (jobs already inspected keep what was ticked).
-        </div>
-      </Modal.Body>
-      <Modal.Footer><Button variant="light" onClick={onHide}>Close</Button></Modal.Footer>
-    </Modal>
-  );
-}
-
-function ItemRow({ item, busy, setBusy, updateItem, fail }) {
-  const [name, setName] = useState(item.name);
-  const [group, setGroup] = useState(item.groupName || "");
-  const dirty = name.trim() !== item.name || group.trim() !== (item.groupName || "");
-  const run = async (patch, msg) => {
-    setBusy(true);
-    try { await updateItem({ id: item.id, ...patch }).unwrap(); } catch (ex) { fail(ex, msg); } finally { setBusy(false); }
-  };
-  return (
-    <div className={`d-flex flex-wrap align-items-center gap-2 bg-white border rounded-3 p-2 px-3 ${item.isActive ? "" : "opacity-75"}`}>
-      <FormControl size="sm" style={{ flex: "2 1 220px" }} value={name} maxLength={300} disabled={!item.isActive} onChange={(e) => setName(e.target.value)} aria-label="Item" />
-      <FormControl size="sm" style={{ flex: "1 1 140px" }} value={group} maxLength={100} disabled={!item.isActive} placeholder="Group" onChange={(e) => setGroup(e.target.value)} aria-label="Group" />
-      {item.isActive ? (
-        <>
-          <Button size="sm" variant="dark" disabled={!dirty || busy || !name.trim()} onClick={() => run({ name, groupName: group }, "Could not save.")}>Save</Button>
-          <Button size="sm" variant="outline-danger" disabled={busy} onClick={() => run({ isActive: false }, "Could not remove.")}><Icon icon="mdi:delete-outline" width="18" height="18" /> Remove</Button>
-        </>
-      ) : (
-        <>
-          <Badge bg="secondary">Removed</Badge>
-          <Button size="sm" variant="outline-secondary" disabled={busy} onClick={() => run({ isActive: true }, "Could not restore.")}>Add back</Button>
-        </>
-      )}
-    </div>
-  );
 }
 
 /* ----------------------------- prices (fluids per litre, cleaning of the filters) ----------------------------- */
@@ -245,7 +151,7 @@ function ManagePrices({ onHide }) {
 }
 
 /* ----------------------------- fluid level inspection ----------------------------- */
-function FluidRow({ f, opt, value, onChange, disabled }) {
+function FluidRow({ f, opt, value, onChange, disabled, onExtra }) {
   const set = (k, v) => onChange({ ...value, [k]: v });
   const setAction = (a) => onChange({ ...value, action: a, litres: a ? (opt.defaultLitres[a] ?? 0) : 0, ...(a === "None" || !a ? { partId: null, partName: "", itemPrice: null, itemUnit: "" } : {}) });
   const amount = fluidCost(f, value);
@@ -257,6 +163,7 @@ function FluidRow({ f, opt, value, onChange, disabled }) {
   const [q, setQ] = useState("");
   const [results, setResults] = useState(null);
   useEffect(() => {
+    return undefined;   // the items are added in Extra Job Scope now: no search here
     if (!pickOpen) return undefined;
     const t = setTimeout(async () => { try { setResults(await search({ fluidId: f.id, q }).unwrap()); } catch (_) { setResults([]); } }, 300);
     return () => clearTimeout(t);
@@ -276,6 +183,8 @@ function FluidRow({ f, opt, value, onChange, disabled }) {
   const litresOn = !disabled && Boolean(value.action) && value.action !== "None";
   const stepL = (d) => { const n = Math.round(((Number(value.litres) || 0) + d) * 100) / 100; set("litres", Math.min(opt.maxLitres || 100, Math.max(0, n))); };
   const complete = Boolean(value.quality && value.level && value.action);
+  const na = value.quality === "N/A";   // Not applicable: this fluid does not apply to the vehicle
+  const toggleNA = () => onChange(na ? { ...value, quality: "", level: "", action: "", litres: 0 } : { ...value, quality: "N/A", level: "N/A", action: "None", litres: 0, partId: null, partName: "", itemPrice: null, itemUnit: "" });
   return (
     <div className={`dc-fluid ${complete ? "done" : ""}`}>
       <div className="dc-fhead">
@@ -284,33 +193,24 @@ function FluidRow({ f, opt, value, onChange, disabled }) {
           <div className="dc-fname">{f.name}</div>
           <div className="dc-fsub">{money(f.pricePerLitre)} / litre · {inPacks ? `sold in ${f.packLitres} L packs` : "sold loose"}</div>
         </div>
+        {!disabled && <button type="button" className={`dc-na ${na ? "on" : ""}`} onClick={toggleNA} aria-pressed={na}>Not applicable</button>}
         <div className="dc-amt"><small>Charge</small><b>{money(amount)}</b></div>
       </div>
-      <div className="dc-segs">
+      <div className="dc-segs" style={na ? { opacity: 0.4, pointerEvents: "none" } : undefined}>
         <Seg label="Quality" k="quality" list={opt.quality} />
         <Seg label="Fluid level" k="level" list={opt.level} />
         <Seg label="Action" k="action" list={opt.action} onPick={setAction} />
       </div>
-      <div className={`dc-litres ${litresOn ? "" : "off"}`}>
-        <div className="dc-lbl mb-0">Litres</div>
-        <div className="dc-step">
-          <button type="button" disabled={!litresOn} onClick={() => stepL(-0.5)} aria-label="Less"><Icon icon="mdi:minus" width="18" height="18" /></button>
-          <input type="number" min="0" max={opt.maxLitres || 100} step="0.25" inputMode="decimal" disabled={!litresOn} value={value.litres ?? 0} onChange={(e) => set("litres", e.target.value === "" ? "" : Number(e.target.value))} aria-label="Litres" />
-          <button type="button" disabled={!litresOn} onClick={() => stepL(0.5)} aria-label="More"><Icon icon="mdi:plus" width="18" height="18" /></button>
-        </div>
-        {inPacks && Number(value.litres) > 0 && <span className="small text-muted">Billed {Math.ceil(Number(value.litres) / (Number(f.packLitres) || 5) - 1e-9) * (Number(f.packLitres) || 5)} L (whole pack)</span>}
-      </div>
-
       {canPick && (
         <div className="mt-2">
           {fromItem ? (
             <div className="dc-picked">
               <Icon icon="mdi:check-circle" width="20" height="20" />
               <span className="me-auto"><strong>{value.partName}</strong> <span className="small">· {money(value.itemPrice)}{value.itemUnit ? ` / ${value.itemUnit}` : ""}{!isLitreUnit(value.itemUnit) ? ` · ${Number(f.packLitres) || 5} L pack` : ""}</span></span>
-              {!disabled && <><Button size="sm" variant="outline-dark" onClick={() => setPickOpen(true)}>Change</Button><Button size="sm" variant="outline-secondary" onClick={clearItem} aria-label="Use the price per litre"><Icon icon="mdi:close" width="16" height="16" /></Button></>}
+              {!disabled && <><Button size="sm" variant="outline-secondary" onClick={clearItem} aria-label="Use the price per litre"><Icon icon="mdi:close" width="16" height="16" /></Button></>}
             </div>
           ) : (
-            !disabled && <Button size="sm" variant="outline-dark" onClick={() => setPickOpen(!pickOpen)}><Icon icon="mdi:magnify" width="18" height="18" /> Select the brand / item (price of the item){f.pricePerLitre > 0 ? "" : " — no per-litre price set"}</Button>
+            !disabled && <Button size="sm" variant="outline-dark" onClick={onExtra}><Icon icon="mdi:cog-outline" width="18" height="18" /> Add the item in Extra Job Scope</Button>
           )}
           {pickOpen && !disabled && (
             <div className="mt-2">
@@ -361,7 +261,7 @@ function readPhoto(file) {
   });
 }
 
-function FilterCard({ f, value, onChange, disabled }) {
+function FilterCard({ f, value, onChange, disabled, onExtra }) {
   const [search, { isFetching }] = useLazySearchDryingFilterPartsQuery();
   const [q, setQ] = useState("");
   const [results, setResults] = useState(null);
@@ -381,6 +281,7 @@ function FilterCard({ f, value, onChange, disabled }) {
   };
 
   useEffect(() => {
+    return undefined;   // the items are added in Extra Job Scope now: no search here
     if (value.action !== "REPLACE" || mode !== "STOCK") return undefined;
     const t = setTimeout(async () => {
       try { setResults(await search({ kind: f.kind, q }).unwrap()); } catch (_) { setResults([]); }
@@ -405,6 +306,7 @@ function FilterCard({ f, value, onChange, disabled }) {
         <div className="dc-yn">
           <button type="button" disabled={disabled} className={value.action === "CLEANED" ? "on" : ""} onClick={chooseCleaned}>Cleaned</button>
           <button type="button" disabled={disabled} className={value.action === "REPLACE" ? "on" : ""} onClick={chooseReplace}>Replace</button>
+          <button type="button" disabled={disabled} className={value.action === "NA" ? "on" : ""} onClick={() => set({ action: "NA", partId: null, partName: "", price: "", priceSource: "SERVICE", description: "", photo: "" })}>Not applicable</button>
         </div>
         <div className="dc-amt"><small>Charge</small><b>{value.action ? money(price) : "—"}</b></div>
       </div>
@@ -412,60 +314,9 @@ function FilterCard({ f, value, onChange, disabled }) {
 
       {value.action === "REPLACE" && (
         <div className="mt-2">
-          {SHOW_MANUAL_FILTER && <div className="dc-tabs mb-2">
-            <button type="button" disabled={disabled} className={mode === "STOCK" ? "on" : ""} onClick={() => setMode("STOCK")}><Icon icon="mdi:warehouse" width="18" height="18" /> Search in stock</button>
-            <button type="button" disabled={disabled} className={mode === "MANUAL" ? "on" : ""} onClick={() => { setMode("MANUAL"); set({ partId: null, priceSource: "MANUAL" }); }}><Icon icon="mdi:cash-edit" width="18" height="18" /> Not in stock / manual price</button>
-          </div>}
-
-          {(!SHOW_MANUAL_FILTER || mode === "STOCK") && (
-            <>
-              {value.partId && (
-                <div className="dc-picked mb-2"><Icon icon="mdi:check-circle" width="20" height="20" /> <strong className="me-auto">{value.partName}</strong> {money(value.price)}</div>
-              )}
-              <div className="input-group mb-2">
-                <span className="input-group-text bg-white"><Icon icon="mdi:magnify" width="20" height="20" /></span>
-                <FormControl disabled={disabled} placeholder={`Search ${f.label.toLowerCase()} (name, brand, part no)`} value={q} onFocus={() => setListOpen(true)} onChange={(e) => { setQ(e.target.value); setListOpen(true); }} />
-                {isFetching && <span className="input-group-text bg-white"><Spinner animation="border" size="sm" /></span>}
-              </div>
-              {listOpen && <div className="dc-list">
-                {results && results.length === 0 && <div className="p-3 text-muted small">No filter found in the stock list.{SHOW_MANUAL_FILTER ? " Use “Not in stock / manual price”." : ""}</div>}
-                {(results || []).map((p) => (
-                  <button key={p.id} type="button" disabled={disabled || p.stockQty <= 0} className={`dc-part ${value.partId === p.id ? "on" : ""}`} onClick={() => pickPart(p)}>
-                    <PartThumb p={p} />
-                    <span className="flex-grow-1 text-start">
-                      <span className="d-block fw-semibold lh-sm">{p.name}</span>
-                      <span className="small text-muted">{[p.brand, p.quality, p.partNo].filter(Boolean).join(" · ")}</span>
-                    </span>
-                    <span className="fw-bold">{money(p.price)}</span>
-                    <Badge bg={p.stockQty > 0 ? "success" : "secondary"}>{p.stockQty > 0 ? `${p.stockQty} in stock` : "Out of stock"}</Badge>
-                  </button>
-                ))}
-              </div>}
-            </>
-          )}
-
-          {SHOW_MANUAL_FILTER && mode === "MANUAL" && (
-            <div className="d-grid gap-2">
-              <FormControl disabled={disabled} placeholder="Filter name / part no" maxLength={200} value={value.partName || ""} onChange={(e) => set({ partName: e.target.value, partId: null, priceSource: "MANUAL" })} />
-              <div className="input-group" style={{ maxWidth: 260 }}>
-                <span className="input-group-text">Rs.</span>
-                <FormControl disabled={disabled} type="number" min="0" step="0.01" placeholder="Price" value={value.price ?? ""} onChange={(e) => set({ price: e.target.value, partId: null, priceSource: "MANUAL" })} />
-              </div>
-              <FormControl as="textarea" rows={2} disabled={disabled} placeholder="Description" maxLength={1000} value={value.description || ""} onChange={(e) => set({ description: e.target.value })} />
-              <div className="d-flex flex-wrap align-items-center gap-2">
-                <label className={`btn btn-outline-dark ${disabled ? "disabled" : ""}`}>
-                  <Icon icon="mdi:camera-plus-outline" width="20" height="20" /> {value.photo ? "Change photo" : "Upload photo"}
-                  <input type="file" accept="image/*" hidden disabled={disabled} onChange={onPhoto} />
-                </label>
-                {value.photo && (
-                  <>
-                    <img src={value.photo} alt="Filter" style={{ height: 64, borderRadius: 8, border: "1px solid #e3e3e6" }} />
-                    {!disabled && <Button size="sm" variant="outline-secondary" onClick={() => set({ photo: "" })}><Icon icon="mdi:close" width="16" height="16" /></Button>}
-                  </>
-                )}
-              </div>
-            </div>
-          )}
+          {value.partId && <div className="dc-picked mb-2"><Icon icon="mdi:check-circle" width="20" height="20" /> <strong className="me-auto">{value.partName}</strong> {money(value.price)}</div>}
+          {!disabled && <Button size="sm" variant="outline-dark" onClick={onExtra}><Icon icon="mdi:cog-outline" width="18" height="18" /> Add the item in Extra Job Scope</Button>}
+          <div className="small text-muted mt-1">The new filter and its price are added in the Extra Job Scope window.</div>
         </div>
       )}
     </div>
@@ -481,7 +332,7 @@ const blankFilter = (f) => {
 
 /* ----------------------------- the form ----------------------------- */
 function DryingForm({ data, onHide, onSaved }) {
-  const { job, items, fluids, filters, options, saved, canRecord, locked } = data;
+  const { job, fluids, filters, options, saved, canRecord, locked } = data;
   const requests = data.requests || { lines: [], canReceive: false, pending: 0 };
   const [sent, setSent] = useState(false);                       // "Send request" was pressed in this window: closed at once, before the server answer arrives
   useEffect(() => { if (sent && requests.lines.length > 0 && requests.pending === 0) setSent(false); }, [sent, requests.lines.length, requests.pending]);
@@ -490,12 +341,11 @@ function DryingForm({ data, onHide, onSaved }) {
 
   // a live draft (typed but not saved yet) wins over the saved values; what was REQUESTED from the stock always comes from the saved record
   const draft = data.draft && !locked ? data.draft : null;
-  const [checked, setChecked] = useState(() => (draft?.checked ? draft.checked : items.filter((i) => i.checked).map((i) => i.id)));
   const [fluidVals, setFluidVals] = useState(() => Object.fromEntries(fluids.map((f) => [f.id, { quality: f.quality, level: f.level, action: f.action, litres: f.litres, partId: f.partId || null, partName: f.partName || "", itemPrice: f.itemPrice ?? null, itemUnit: f.itemUnit || "", requested: Boolean(f.requestedAt), requestedAt: f.requestedAt || null, ...(draft?.fluids?.[f.id] ? { ...draft.fluids[f.id], requested: Boolean(f.requestedAt), requestedAt: f.requestedAt || null } : {}) }])));
   const [filterVals, setFilterVals] = useState(() => Object.fromEntries(filters.map((f) => { const b = blankFilter(f); const dv = draft?.filters?.[f.kind]; return [f.kind, dv ? { ...b, ...dv, requested: b.requested, requestedAt: b.requestedAt } : b]; })));
   const [goInspection, setGoInspection] = useState(draft && draft.goInspection !== undefined && draft.goInspection !== null ? draft.goInspection : saved?.goInspection === true ? true : saved?.goInspection === false ? false : null);
-  const [showEdit, setShowEdit] = useState(false);
   const [showPrices, setShowPrices] = useState(false);
+  const [extraOpen, setExtraOpen] = useState(false);   // the Extra Job Scope window (where the fluids / filters from the stock are added)
   const [error, setError] = useState("");
   const [tick, setTick] = useState(0);
   const [save, { isLoading: saving }] = useSaveDryingCheckMutation();
@@ -505,33 +355,33 @@ function DryingForm({ data, onHide, onSaved }) {
   const [receive, { isLoading: receiving }] = useReceiveDryingRequestMutation();
   const errRef = useRef(null);
 
-  const validIds = useMemo(() => new Set(items.map((i) => i.id)), [items]);
-  const done = checked.filter((id) => validIds.has(id)).length;
-  const total = items.length;
-  const all = total > 0 && done === total;
   const readOnly = !canRecord;
   // ONE request for everything that was added (fluids + filters): the stage is saved as a draft and the lines go to Logistic & Stock together
-  const reqFluids = fluids.filter((f) => ["Top up", "Replace"].includes(fluidVals[f.id]?.action) && fluidVals[f.id]?.partId);   // only a fluid with an item picked from the stock is requested (no item = nothing to take from the stock)
-  const reqFilters = filters.filter((f) => filterVals[f.kind]?.action === "REPLACE");
+  const reqFluids = [];   // nothing is requested from this window any more: the items are added in Extra Job Scope
+  const _unusedFluids = fluids.filter((f) => ["Top up", "Replace"].includes(fluidVals[f.id]?.action) && fluidVals[f.id]?.partId);   // only a fluid with an item picked from the stock is requested (no item = nothing to take from the stock)
+  const reqFilters = [];
   const reqCount = reqFluids.length + reqFilters.length;
   // the request list follows the form LIVE: what the form asks for now (with its status if it was already sent), and what will be removed when the request is sent again
   const liveLines = [
-    ...reqFluids.map((f) => { const v = fluidVals[f.id] || {}; return { key: `f${f.id}`, name: `${v.partName || f.name} - ${v.action} ${v.litres} L`.slice(0, 200) }; }),
-    ...reqFilters.map((f) => { const v = filterVals[f.kind] || {}; return { key: `k${f.kind}`, name: String(v.partName || v.description || `${f.kind} filter`).slice(0, 200) }; }),
+    ...reqFluids.map((f) => { const v = fluidVals[f.id] || {}; return { key: `f${f.id}`, dkey: `L:${f.id}`, name: `${v.partName || f.name} - ${v.action} ${v.litres} L`.slice(0, 200) }; }),
+    ...reqFilters.map((f) => { const v = filterVals[f.kind] || {}; return { key: `k${f.kind}`, dkey: `F:${f.kind}`, name: String(v.partName || v.description || `${f.kind} filter`).slice(0, 200) }; }),
   ];
   const sentByName = new Map(requests.lines.map((l) => [l.name, l]));
   const liveNames = new Set(liveLines.map((x) => x.name));
-  const dropped = requests.lines.filter((l) => !liveNames.has(l.name) && l.status === "WAITING");   // sent earlier, not issued yet, not in the form any more
+  // a line Inventory already acted on (replaced the item / issued / received) is the same request even when the item is not the one chosen here
+  const sentByKey = new Map(requests.lines.filter((l) => l.key && (l.replaced || l.status !== "WAITING")).map((l) => [l.key, l]));
+  const lineOf = (x) => sentByKey.get(x.dkey) || sentByName.get(x.name);
+  const liveKeys = new Set(liveLines.map((x) => x.dkey));
+  const dropped = requests.lines.filter((l) => !liveNames.has(l.name) && l.status === "WAITING" && !(l.replaced && liveKeys.has(l.key)));   // sent earlier, not issued yet, not in the form any more
   // everything that needs a part from the stock must be requested, issued by Inventory and received here: the rest of the stage (charges, Go to Inspection, Complete) stays closed until then
-  const received = requests.lines.length >= reqCount && requests.pending === 0 && !sent;
+  const received = liveLines.every((x) => lineOf(x)) && requests.pending === 0 && !sent;   // every item asked for here has its own request line, and all of them are received
   const blocked = reqCount > 0 && !received;
   const lockNote = reqCount === 0 ? "" : sent || requests.lines.length > 0 ? (requests.canReceive ? "Check the items, then press Receive." : "Waiting until Inventory issues the items.") : "Press “Send request” first, then wait until Inventory issues the items and press Receive.";
   const fluidSet = fluids.filter((f) => { const v = fluidVals[f.id] || {}; return v.quality && v.level && v.action; }).length;
   const filterSet = filters.filter((f) => filterVals[f.kind]?.action).length;
-  const refs = { ext: useRef(null), fluid: useRef(null), filter: useRef(null), review: useRef(null) };
+  const refs = { fluid: useRef(null), filter: useRef(null), review: useRef(null) };
   const go = (k) => refs[k].current?.scrollIntoView({ behavior: "smooth", block: "start" });
   const steps = [
-    { key: "ext", label: "Exterior", cap: `${done} / ${total} done`, ok: all },
     { key: "fluid", label: "Fluids", cap: `${fluidSet} / ${fluids.length} checked`, ok: fluids.length > 0 && fluidSet === fluids.length },
     { key: "filter", label: "Filters", cap: `${filterSet} / ${filters.length} checked`, ok: filters.length > 0 && filterSet === filters.length },
     { key: "review", label: "Review", cap: blocked ? "Waiting for parts" : goInspection === true ? "Ready" : "Choose next step", ok: goInspection === true && !blocked },
@@ -548,14 +398,12 @@ function DryingForm({ data, onHide, onSaved }) {
 
   useEffect(() => { if (tick) errRef.current?.scrollIntoView({ behavior: "smooth", block: "center" }); }, [tick]);
   const fail = (m) => { setError(m); setTick((t) => t + 1); };
-  const toggle = (id) => { setError(""); setChecked((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...p, id])); };
-  const setAll = (on) => { setError(""); setChecked(on ? items.map((i) => i.id) : []); };
 
   const buildBody = (complete, fOv = {}, flOv = {}) => ({
 
         jobId: job.id,
 
-        checkedItemIds: checked.filter((id) => validIds.has(id)),
+        checkedItemIds: [],
 
         fluids: fluids.map((f) => { const v = ({ ...(fluidVals[f.id] || {}), ...(fOv[f.id] || {}) }); return { fluidId: f.id, quality: v.quality, level: v.level, action: v.action, litres: v.litres, partId: v.partId || undefined, requested: v.requested === true }; }),
 
@@ -582,12 +430,12 @@ function DryingForm({ data, onHide, onSaved }) {
     setLive((p) => ({ ...p, state: "saving" }));
     const t = setTimeout(async () => {
       try {
-        const r = await saveDraft({ jobId: job.id, draft: { checked: checked.filter((id) => validIds.has(id)), fluids: fluidVals, filters: filterVals, goInspection } }).unwrap();
+        const r = await saveDraft({ jobId: job.id, draft: { fluids: fluidVals, filters: filterVals, goInspection } }).unwrap();
         setLive({ state: "saved", at: r?.savedAt || new Date().toISOString() });
       } catch { setLive((p) => ({ ...p, state: "error" })); }
     }, 1000);
     return () => clearTimeout(t);
-  }, [checked, fluidVals, filterVals, goInspection]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [fluidVals, filterVals, goInspection]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const doReceive = async () => {
     setError("");
@@ -621,15 +469,13 @@ function DryingForm({ data, onHide, onSaved }) {
   const submit = async (complete) => {
     setError("");
     if (complete) {
-      if (!all) return fail("Tick every item of the exterior drying inspection.");
       for (const f of fluids) {
         const v = fluidVals[f.id] || {};
         if (!v.quality || !v.level || !v.action) return fail(`Select the quality, fluid level and action of ${f.name}.`);
       }
       for (const f of filters) {
         const v = filterVals[f.kind];
-        if (!v?.action) return fail(`Select Cleaned or Replace for ${f.label}.`);
-        if (v.action === "REPLACE" && !v.partId && !(v.partName?.trim() && Number(v.price) > 0)) return fail(`${f.label}: select the filter from the stock, or enter its name and price.`);
+        if (!v?.action) return fail(`Select Cleaned, Replace or Not applicable for ${f.label}.`);
       }
       if (goInspection !== true) return fail("Select Yes for “Go to Inspection”.");
     }
@@ -684,6 +530,8 @@ function DryingForm({ data, onHide, onSaved }) {
         .dc-lbl { display: block; font-size: .7rem; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; color: #6b7280; margin-bottom: 3px; }
         .dc-price { min-height: 46px; display: flex; align-items: center; justify-content: center; border-radius: 12px; background: #111; color: #fff; font-weight: 800; box-shadow: inset 0 -3px 0 #c8102e; padding: 0 12px; white-space: nowrap; }
         .dc-yn { display: flex; gap: 8px; }
+        .dc-na { min-height: 36px; padding: 0 12px; border-radius: 10px; border: 2px solid #d4d4d8; background: #fff; font-weight: 700; font-size: .8rem; color: #334155; margin-right: 10px; }
+        .dc-na.on { background: #475569; border-color: #475569; color: #fff; }
         .dc-yn button, .dc-tabs button { min-height: 44px; padding: 0 18px; border-radius: 12px; border: 2px solid #d4d4d8; background: #fff; font-weight: 700; display: inline-flex; align-items: center; gap: 6px; }
         .dc-yn button.on, .dc-tabs button.on { background: #16a34a; border-color: #16a34a; color: #fff; }
         .dc-yn button.on.red { background: #c8102e; border-color: #c8102e; }
@@ -702,7 +550,7 @@ function DryingForm({ data, onHide, onSaved }) {
         .tc-yn button.no.on { background: #f59e0b; border-color: #f59e0b; color: #111; }
 
         /* ---- Drying Area redesign ---- */
-        .dc-steps { position: sticky; top: -18px; z-index: 6; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin: -4px -4px 14px; padding: 10px 4px; background: rgba(246,246,247,.92); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); }
+        .dc-steps { position: sticky; top: -18px; z-index: 6; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: -4px -4px 14px; padding: 10px 4px; background: rgba(246,246,247,.92); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); }
         .dc-step { display: flex; align-items: center; gap: 10px; text-align: left; padding: 8px 10px; border-radius: 12px; border: 1.5px solid #e3e3e6; background: #fff; min-width: 0; }
         .dc-step:hover { border-color: #111; }
         .dc-step .n { width: 28px; height: 28px; border-radius: 50%; background: #e5e7eb; color: #374151; display: inline-flex; align-items: center; justify-content: center; font-weight: 800; font-size: .85rem; flex-shrink: 0; }
@@ -802,130 +650,44 @@ function DryingForm({ data, onHide, onSaved }) {
         {!locked && !canRecord && <Alert variant="info" className="py-2">This job has not reached this stage yet.</Alert>}
         {error && <Alert ref={errRef} variant="danger" className="py-2" dismissible onClose={() => setError("")}>{error}</Alert>}
 
-        {/* 1. Exterior drying inspection */}
-        <section className="dc-sec" ref={refs.ext}>
-          <div className="hd">
-            <span className={`num ${all ? "ok" : ""}`}>{all ? <Icon icon="mdi:check-bold" width="16" height="16" /> : 1}</span>
-            <div className="me-auto"><div className="ttl">Exterior Drying Inspection</div><div className="sub">Tap each area once it is dry and clean</div></div>
-            <span className={`dc-pill ${all ? "ok" : ""}`}>{done} / {total}</span>
-            {!readOnly && (
-              <>
-                <Button size="sm" variant="outline-dark" onClick={() => setAll(!all)}>{all ? "Clear all" : "Tick all"}</Button>
-                {canEdit && <Button size="sm" variant="dark" onClick={() => setShowEdit(true)}><Icon icon="mdi:playlist-edit" width="18" height="18" /> Edit checklist</Button>}
-              </>
-            )}
-          </div>
-          <div className="bd">
-            {total === 0 && <Alert variant="warning" className="py-2 small mb-0">No items in the checklist yet.{canEdit ? " Use “Edit checklist” to add them." : ""}</Alert>}
-            {groupItems(items).map((g) => (
-              <div key={g.name || "_"}>
-                {g.name && <div className="jc-group">{g.name}</div>}
-                <div className="dc-checks">
-                  {g.items.map((i) => {
-                    const on = checked.includes(i.id);
-                    return (
-                      <button key={i.id} type="button" className={`jc-row ${on ? "on" : ""}`} disabled={readOnly} onClick={() => toggle(i.id)} aria-pressed={on}>
-                        <span className="jc-box">{on && <Icon icon="mdi:check-bold" width="18" height="18" />}</span>
-                        <span className="jc-label">{i.name}</span>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-            ))}
-          </div>
-        </section>
-
-        {/* 2. Fluid level inspection */}
+        {/* 1. Fluid level inspection */}
         <section className="dc-sec" ref={refs.fluid}>
           <div className="hd">
-            <span className={`num ${steps[1].ok ? "ok" : ""}`}>{steps[1].ok ? <Icon icon="mdi:check-bold" width="16" height="16" /> : 2}</span>
+            <span className={`num ${steps[0].ok ? "ok" : ""}`}>{steps[0].ok ? <Icon icon="mdi:check-bold" width="16" height="16" /> : 1}</span>
             <div className="me-auto"><div className="ttl">Fluid Level Inspection</div><div className="sub">Quality, level and action for each fluid. The charge is worked out from the litres.</div></div>
-            <span className={`dc-pill ${steps[1].ok ? "ok" : ""}`}>{fluidSet} / {fluids.length} checked</span>
+            <span className={`dc-pill ${steps[0].ok ? "ok" : ""}`}>{fluidSet} / {fluids.length} checked</span>
           </div>
           <div className="bd">
             {fluids.length === 0 && <Alert variant="warning" className="py-2 small mb-0">No fluids set up.</Alert>}
             {fluids.map((f) => (
-              <FluidRow key={f.id} f={f} opt={options} disabled={readOnly} value={fluidVals[f.id]} onChange={(v) => { setError(""); setFluidVals((p) => ({ ...p, [f.id]: v })); }} />
+              <FluidRow key={f.id} f={f} opt={options} disabled={readOnly} onExtra={() => setExtraOpen(true)} value={fluidVals[f.id]} onChange={(v) => { setError(""); setFluidVals((p) => ({ ...p, [f.id]: v })); }} />
             ))}
           </div>
         </section>
 
-        {/* 3. Filters */}
+        {/* 2. Filters */}
         <section className="dc-sec" ref={refs.filter}>
           <div className="hd">
-            <span className={`num ${steps[2].ok ? "ok" : ""}`}>{steps[2].ok ? <Icon icon="mdi:check-bold" width="16" height="16" /> : 3}</span>
-            <div className="me-auto"><div className="ttl">Check Filters</div><div className="sub">Cleaned, or replace from the stock</div></div>
-            <span className={`dc-pill ${steps[2].ok ? "ok" : ""}`}>{filterSet} / {filters.length} checked</span>
+            <span className={`num ${steps[1].ok ? "ok" : ""}`}>{steps[1].ok ? <Icon icon="mdi:check-bold" width="16" height="16" /> : 2}</span>
+            <div className="me-auto"><div className="ttl">Check Filters</div><div className="sub">Cleaned, or replace (add the new filter in Extra Job Scope)</div></div>
+            <span className={`dc-pill ${steps[1].ok ? "ok" : ""}`}>{filterSet} / {filters.length} checked</span>
           </div>
           <div className="bd">
             {filters.map((f) => (
-              <FilterCard key={f.kind} f={f} disabled={readOnly} value={filterVals[f.kind]} onChange={(v) => { setError(""); setFilterVals((p) => ({ ...p, [f.kind]: v })); }} />
+              <FilterCard key={f.kind} f={f} disabled={readOnly} onExtra={() => setExtraOpen(true)} value={filterVals[f.kind]} onChange={(v) => { setError(""); setFilterVals((p) => ({ ...p, [f.kind]: v })); }} />
             ))}
           </div>
         </section>
 
-        {/* Parts from Logistic & Stock */}
-        {!readOnly && (
-          <section className="dc-sec">
-            <div className="hd">
-              <span className="num" style={{ background: "#475569" }}><Icon icon="mdi:package-variant" width="16" height="16" /></span>
-              <div className="me-auto"><div className="ttl">Parts from Logistic &amp; Stock</div><div className="sub">Send the fluids and filters you need in one request</div></div>
-              {reqCount + requests.lines.length > 0 && <span className={`dc-pill ${blocked ? "wait" : "ok"}`}>{blocked ? (requests.lines.length ? `${requests.pending} pending` : "Not sent yet") : "All received"}</span>}
-            </div>
-            <div className="bd">
-              <div className="small text-muted mb-2">{reqCount ? `${reqCount} item${reqCount === 1 ? "" : "s"} will be requested: ${[...reqFluids.map((f) => f.name), ...reqFilters.map((f) => f.label)].join(", ")}` : "Pick Top up / Replace on the fluids and Replace on the filters, then send them all together to the Logistic and Stock department."}</div>
-              {liveLines.map((x) => {
-                const l = sentByName.get(x.name);
-                return (
-                  <div key={x.key} className="dc-reqline">
-                    <span className="me-auto fw-semibold">{x.name}{l && l.qty > 1 ? ` × ${l.qty}` : ""}</span>
-                    {l ? <span className={`dc-pill ${l.status === "RECEIVED" ? "ok" : l.status === "ISSUED" ? "" : "wait"}`}>{l.status === "RECEIVED" ? "Received" : l.status === "ISSUED" ? "Issued - ready to receive" : "Waiting for Inventory"}</span>
-                      : <span className="dc-pill wait">Not sent yet</span>}
-                  </div>
-                );
-              })}
-              {/* sent earlier and already issued / received: they stay (the stock moved) */}
-              {requests.lines.filter((l) => !liveNames.has(l.name) && l.status !== "WAITING").map((l) => (
-                <div key={`s${l.id}`} className="dc-reqline">
-                  <span className="me-auto fw-semibold">{l.name}{l.qty > 1 ? ` × ${l.qty}` : ""}</span>
-                  <span className={`dc-pill ${l.status === "RECEIVED" ? "ok" : ""}`}>{l.status === "RECEIVED" ? "Received" : "Issued - ready to receive"}</span>
-                </div>
-              ))}
-              {dropped.map((l) => (
-                <div key={`d${l.id}`} className="dc-reqline" style={{ opacity: 0.7 }}>
-                  <span className="me-auto" style={{ textDecoration: "line-through" }}>{l.name}{l.qty > 1 ? ` × ${l.qty}` : ""}</span>
-                  <span className="dc-pill wait">Removed when you press Send request</span>
-                </div>
-              ))}
-              <div className="d-flex flex-wrap align-items-center gap-2 mt-2">
-                <Button variant="dark" disabled={saving || (reqCount === 0 && dropped.length === 0)} onClick={sendAll}>
-                  <Icon icon="mdi:send-outline" width="20" height="20" /> {saving ? "Sending..." : reqCount ? `Send request (${reqCount})` : dropped.length ? "Update request" : "Send request"}
-                </Button>
-                {requests.lines.length > 0 && (
-                  <Button variant="outline-dark" disabled={!requests.canReceive || receiving} onClick={doReceive}>
-                    <Icon icon="mdi:package-down" width="20" height="20" /> {receiving ? "Saving..." : "Receive"}
-                  </Button>
-                )}
-                {blocked && <span className="small text-muted">{lockNote}</span>}
-              </div>
-            </div>
-          </section>
-        )}
-
-        {/* 4. Review: extra charges + go to inspection (closed until the requested items are received) */}
+        {/* 3. Review: extra charges + go to inspection (closed until the requested items are received) */}
         <section className="dc-sec" ref={refs.review} style={blocked ? { opacity: 0.55, pointerEvents: "none", userSelect: "none" } : undefined} aria-disabled={blocked}>
           <div className="hd">
-            <span className={`num ${steps[3].ok ? "ok" : ""}`}>{steps[3].ok ? <Icon icon="mdi:check-bold" width="16" height="16" /> : 4}</span>
-            <div className="me-auto"><div className="ttl">Extra charges &amp; next step</div><div className="sub">{blocked ? "Locked until the requested items are issued and received" : "Check the charges, then choose what happens next"}</div></div>
+            <span className={`num ${steps[2].ok ? "ok" : ""}`}>{steps[2].ok ? <Icon icon="mdi:check-bold" width="16" height="16" /> : 3}</span>
+            <div className="me-auto"><div className="ttl">Next step</div><div className="sub">{blocked ? "Locked until the requested items are issued and received" : "Choose what happens next"}</div></div>
             {blocked && <span className="dc-pill wait"><Icon icon="mdi:lock-outline" width="14" height="14" /> Locked</span>}
           </div>
           <div className="bd">
-            <div className="dc-sumrow"><span className="text-muted">Fluids</span><strong>{money(charge.fl)}</strong></div>
-            <div className="dc-sumrow"><span className="text-muted">Filters</span><strong>{money(charge.fi)}</strong></div>
-            <div className="dc-tot"><span className="fw-semibold">Total extra charges</span><b>{money(charge.sum)}</b></div>
-
-            <div className="dc-lbl mt-3">Go to Inspection</div>
+            <div className="dc-lbl">Go to Inspection</div>
             <div className="tc-yn">
               <button type="button" className={`yes ${goInspection === true ? "on" : ""}`} disabled={readOnly} onClick={() => { setError(""); setGoInspection(true); }}><Icon icon="mdi:check-circle-outline" width="22" height="22" /> YES</button>
               <button type="button" className={`no ${goInspection === false ? "on" : ""}`} disabled={readOnly} onClick={() => { setError(""); setGoInspection(false); }}><Icon icon="mdi:clock-outline" width="22" height="22" /> NOT YET</button>
@@ -936,7 +698,6 @@ function DryingForm({ data, onHide, onSaved }) {
       </Modal.Body>
 
       <Modal.Footer>
-        <div className="dc-foot-total"><small>Extra charges</small><b>{money(charge.sum)}</b></div>
         {!readOnly && live.state !== "idle" && (
           <span className="small me-auto d-inline-flex align-items-center gap-1" style={{ color: live.state === "error" ? "#b91c1c" : "#4b5563" }} aria-live="polite">
             {live.state === "saving" ? <><Spinner animation="border" size="sm" /> Saving...</>
@@ -953,8 +714,8 @@ function DryingForm({ data, onHide, onSaved }) {
         )}
       </Modal.Footer>
 
-      {showEdit && <ManageItems department={{ id: job.departmentId, name: job.departmentName }} onHide={() => setShowEdit(false)} />}
       {showPrices && <ManagePrices onHide={() => setShowPrices(false)} />}
+      {extraOpen && <ExtraJobScopeModal jobId={job.id} onHide={() => setExtraOpen(false)} />}
     </>
   );
 }

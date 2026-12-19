@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { Alert, Badge, Button, Form, Modal, Spinner } from "react-bootstrap";
 import { Icon } from "@iconify/react";
 import Swal from "sweetalert2";
@@ -8,6 +8,7 @@ import { printHtml, printHtmlInFrame, savePdf } from "./estimatePdf";
 import { useSaveTaxDetailsMutation } from "./taxDetailsApi";
 import { useRestoreInvoiceLinesMutation, useRemoveEstimateLineMutation } from "./invoiceLinesApi";
 import ReturnModal from "./ReturnModal";
+import { useSetInvoiceLineQtyMutation } from "./invoiceEditApi";   // used to reduce a partly issued spare part to the issued quantity
 import ItemFinder from "./ItemFinder";   // search the spare parts / repairs when adding an item
 import { useGetBankAccountOptionsQuery } from "./bankAccountApi";   // Finance > Bank Accounts: the account a payment is credited to
 import {
@@ -106,7 +107,7 @@ const taxInvoiceHtml = (d, esc) => {
 };
 
 // The lines of the invoice grouped by kind: Labour, Spare parts & items (spare parts and third-party quotes), Other. With only one kind there is no heading.
-const LINE_GROUPS = [["LABOUR", "Labour"], ["ITEMS", "Spare parts & items"], ["OTHER", "Other"]];
+const LINE_GROUPS = [["LABOUR", "Repairs"], ["ITEMS", "Inventory items (spare parts)"], ["OTHER", "Other"]];
 const lineGroupOf = (k) => (k === "LABOUR" ? "LABOUR" : k === "PART" || k === "QUOTE" ? "ITEMS" : "OTHER");
 const groupLines = (lines) => LINE_GROUPS.map(([id, title]) => ({ title, items: lines.map((l, n) => ({ l, n })).filter((x) => lineGroupOf(x.l.kind) === id) })).filter((x) => x.items.length);
 const groupedRows = (lines, row, cols, fmt) => {
@@ -190,6 +191,8 @@ const CSS = `
 .iv-rows { display: flex; flex-direction: column; }
 .iv-row { display: grid; grid-template-columns: 28px minmax(0, 1fr) 56px 120px 168px 132px 32px; gap: 0 12px; align-items: center; padding: 9px 4px; border-bottom: 1px solid #eef2f6; font-variant-numeric: tabular-nums; }
 .iv-row:not(.iv-row-h):hover { background: #f8fafc; } .iv-row .r { text-align: right; }
+.iv-tag.dept { background: #e2e8f0; color: #0f172a; border-color: #cbd5e1; } .iv-tag.warn { background: #fef3c7; color: #92400e; border-color: #fcd34d; } .iv-tag.ok { background: #f1f5f9; color: #334155; }
+.iv-grp { padding: 9px 4px 5px; margin-top: 6px; border-bottom: 1px solid #e2e8f0; font-size: .72rem; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; color: #0f172a; }
 .iv-row-h { padding: 8px 4px; border-bottom: 1px solid #cbd5e1; font-size: .7rem; font-weight: 700; letter-spacing: .07em; text-transform: uppercase; color: #64748b; }
 .iv-n { color: #94a3b8; font-size: .8rem; } .iv-desc { font-weight: 600; overflow-wrap: anywhere; }
 .iv-tag { margin-left: 8px; font-style: normal; font-size: .68rem; font-weight: 700; padding: 1px 8px; border-radius: 999px; background: #0f172a; color: #fff; vertical-align: 2px; } .iv-tag.alt { background: #e2e8f0; color: #334155; }
@@ -284,6 +287,7 @@ textarea.iv-in { height: auto; padding: 10px 12px; width: 100%; resize: vertical
 
 // ---- Record a payment: one or more payment lines (e.g. cash + card). The last line fills in the rest automatically. ----
 const r2c = (n) => Math.round((Number(n) || 0) * 100) / 100;
+const srcTagText = (l) => { const m = /^([WDLX])\d+$/.exec(l.source || ""); return m ? `${l.deptName || "Other department"} · ${{ W: "Complaint", D: "Drying Area", L: "Estimate", X: "Extra scope" }[m[1]]}` : l.deptName || null; };   // which department added a line
 function PayForm({ methods: allMethods, balance, credit = 0, busy, onSubmit }) {
   const methods = allMethods.filter((m) => m !== "CREDIT" || balance - credit > 0.001);   // nothing left to put on credit once all of it already is
   const first = methods.includes("CASH") ? "CASH" : methods[0];
@@ -570,14 +574,17 @@ const fitDoc = (h) => (typeof h === "string" ? (h.includes("</body>") ? h.replac
 export default function InvoiceModal({ jobId, onHide, editable = false, onOpenInvoice }) {
   const [poll, setPoll] = useState(0);
   const tries = useRef(0);
-  const { data, isLoading, isError, error: loadError, refetch } = useGetInvoiceQuery(jobId, { skip: !jobId, refetchOnMountOrArgChange: true, pollingInterval: poll });
+  const [waitSpare, setWaitSpare] = useState(false);   // some spare part is not (fully) issued yet: only then the open invoice reloads by itself
+  const { data, isLoading, isError, error: loadError, refetch } = useGetInvoiceQuery(jobId, { skip: !jobId, refetchOnMountOrArgChange: true, pollingInterval: poll || (waitSpare ? 10000 : 0), skipPollingIfUnfocused: true });   // while open, the invoice reloads every 8 s (and fast while it refreshes), so what Inventory issues or changes shows up without reopening
   // the server answers at once and refreshes the lines from the latest estimate in the background: ask again until it is done (max ~20 s)
   useEffect(() => {
+    setWaitSpare((data?.lines || []).some((l) => l.stock && l.stock.issued < l.stock.qty - 0.001));
     if (data?.refreshing && tries.current < 8) { tries.current += 1; setPoll(2500); } else setPoll(0);
   }, [data]);
   const [update, { isLoading: updating }] = useUpdateInvoiceMutation();
   const [addLine, { isLoading: addingLine }] = useAddInvoiceLineMutation();
   const [delLine] = useDeleteInvoiceLineMutation();
+  const [setQtyLine] = useSetInvoiceLineQtyMutation();
   const [restoreLines] = useRestoreInvoiceLinesMutation();
   const [removeEstLine] = useRemoveEstimateLineMutation();
   // an item of the approved estimate is removed after a question (it stays out until "Restore"); an item added here goes at once
@@ -600,6 +607,7 @@ export default function InvoiceModal({ jobId, onHide, editable = false, onOpenIn
   const [voidPay] = useVoidInvoicePaymentMutation();
   const [setLineDisc] = useSetInvoiceLineDiscountMutation();
   const [busy, setBusy] = useState(false);
+  const [reducing, setReducing] = useState(false);   // the quantity is being reduced to the issued quantity: the whole invoice shows a loading cover
   const [showReturn, setShowReturn] = useState(false);
   const [taxPct, setTaxPct] = useState("");
   const [line, setLine] = useState({ description: "", qty: "1", unitPrice: "", partId: null });
@@ -646,6 +654,17 @@ export default function InvoiceModal({ jobId, onHide, editable = false, onOpenIn
   // records every payment line of the form one after another (one SMS to the customer, after the last one)
   const submitPays = async (rows, paidAt, note) => {
     if (jobOpen) { fail({}, "Payments can be recorded after the job is completed."); return false; }
+    // spare parts of the job that Inventory has not (fully) issued: no payment until they are issued
+    const unissued = (T?.lines || []).filter((l) => l.stock && l.stock.issued < l.stock.qty - 0.001);
+    if (unissued.length && inv.status !== "CANCELLED" && !inv.isSale) {
+      // only partly issued items (nothing completely missing): ask the cashier whether to charge just the issued quantity
+      if (canEdit && partlyIssued.length === unissued.length) { await reduceToIssued(true); return false; }
+      await Swal.fire({
+        title: "Spare parts not issued yet", icon: "warning", confirmButtonText: "OK", confirmButtonColor: "#111",
+        html: `<div style="text-align:left;font-size:.95rem">The payment cannot be recorded until Inventory &amp; Spare Parts issues these spare parts to the job${partlyIssued.length ? " (or you reduce the partly issued items to the issued quantity, with the button in the payment box)" : ""}:<ul style="margin:10px 0 0;padding-left:20px">${unissued.slice(0, 8).map((l) => `<li>${esc(l.description)}${l.stock.issued > 0 ? ` <small>(issued ${l.stock.issued} of ${l.stock.qty})</small>` : ""}</li>`).join("")}${unissued.length > 8 ? `<li>and ${unissued.length - 8} more</li>` : ""}</ul></div>`,
+      });
+      return false;
+    }
     rows = [...rows].sort((a, b) => (b.method === "CREDIT") - (a.method === "CREDIT"));   // credit first: the customer SMS goes out after the last (real) payment
     for (let i = 0; i < rows.length; i++) {
       const r = rows[i];
@@ -662,6 +681,20 @@ export default function InvoiceModal({ jobId, onHide, editable = false, onOpenIn
     const c = await Swal.fire({ title: "Void this payment?", text: `${METHOD[p.method]} · ${money(p.amount)}`, icon: "warning", showCancelButton: true, confirmButtonText: "Void", confirmButtonColor: "#c8102e" });
     if (!c.isConfirmed) return;
     try { await voidPay({ jobId, paymentId: p.id }).unwrap(); } catch (ex) { fail(ex, "Could not void the payment."); }
+  };
+
+  // a spare part that Inventory issued only partly (e.g. 3 of 5): the customer is charged for what was issued, after the cashier confirms
+  const partlyIssued = (T?.lines || []).filter((l) => l.stock && l.stock.issued > 0.001 && l.stock.issued < l.stock.qty - 0.001);
+  const reduceToIssued = async (fromPay) => {
+    const c = await Swal.fire({
+      title: "Charge only what was issued?", icon: "question", showCancelButton: true, confirmButtonText: "Yes, reduce the quantity", cancelButtonText: "No, wait for Inventory", confirmButtonColor: "#0f172a", input: "text", inputPlaceholder: "Note (optional)", inputAttributes: { maxlength: 100 },
+      html: `<div style="text-align:left;font-size:.95rem">The quantity of these items becomes the quantity Inventory issued, and the invoice total goes down:<ul style="margin:10px 0 0;padding-left:20px">${partlyIssued.map((l) => `<li>${esc(l.description)}: ${l.stock.qty} &rarr; <b>${l.stock.issued}</b></li>`).join("")}</ul><div style="margin-top:10px;color:#64748b;font-size:.85rem">If the customer needs the rest, ask Inventory to issue it first instead.</div></div>`,
+    });
+    if (!c.isConfirmed) return;
+    const note = String(c.value || "").trim();
+    setReducing(true);
+    try { for (const l of partlyIssued) await setQtyLine({ jobId, lineId: l.id, qty: l.stock.issued, extraWork: true, reason: `cashier charged only the issued quantity (${l.stock.issued} of ${l.stock.qty} issued by Inventory)${note ? `. Note: ${note}` : ""}`, hint: { key: l.spareKey || undefined, description: l.description, kind: l.kind } }).unwrap(); await refetch(); Swal.fire(fromPay === true ? { icon: "success", title: "Quantity updated", text: "The invoice total has changed. Check the payment amount and press Pay again.", confirmButtonColor: "#111" } : { icon: "success", title: "Quantity updated", timer: 1400, showConfirmButton: false }); }
+    catch (ex) { refetch(); fail(ex, "Could not change the quantity."); } finally { setReducing(false); }
   };
 
   const html = useMemo(() => {
@@ -770,18 +803,23 @@ ${(inv.doc?.terms || []).length ? `<div class="terms keep"><div style="font-size
               <div className="iv-rows" role="table" aria-label="Invoice items">
                 <div className="iv-row iv-row-h" role="row"><span /><span>Item</span><span className="r">Qty</span><span className="r">Unit price</span><span className="r">Discount</span><span className="r">Amount</span><span /></div>
                 {T.lines.length === 0 && <div className="iv-empty">No items on this invoice.</div>}
-                {T.lines.map((l, n) => (
+                {(() => { const gl = groupLines(T.lines); return gl.length < 2 ? [{ title: "", items: T.lines.map((l, n) => ({ l, n })) }] : gl; })().map((grp) => (
+                <Fragment key={grp.title || "all"}>
+                {grp.title && <div className="iv-grp" role="row">{grp.title}</div>}
+                {grp.items.map(({ l, n }) => (
                   <div className="iv-row" role="row" key={l.id}>
                     <span className="iv-n">{n + 1}</span>
-                    <span className="iv-desc" data-l="Item">{l.description}{l.returnedQty > 0 && <em className="iv-tag alt">Returned {l.returnedQty} of {l.qty}</em>}{l.source === "EXTRA" && <em className="iv-tag">Extra scope</em>}{l.source === "MANUAL" && <em className="iv-tag alt">Added</em>}{l.kind === "WARRANTY" && <em className="iv-tag alt">Warranty</em>}{l.isManual && l.source !== "MANUAL" && <em className="iv-tag alt" title="Typed in by hand (not from the lists)">Manual entry</em>}</span>
+                    <span className="iv-desc" data-l="Item">{l.description}{l.returnedQty > 0 && <em className="iv-tag alt">Returned {l.returnedQty} of {l.qty}</em>}{l.source === "EXTRA" && <em className="iv-tag">Extra scope</em>}{srcTagText(l) && <em className="iv-tag dept" title="Added by this department">{srcTagText(l)}</em>}{l.source === "MANUAL" && <em className="iv-tag alt">Added</em>}{l.kind === "WARRANTY" && <em className="iv-tag alt">Warranty</em>}{l.isManual && l.source !== "MANUAL" && <em className="iv-tag alt" title="Typed in by hand (not from the lists)">Manual entry</em>}{l.stock && inv.status !== "CANCELLED" && (l.stock.issued <= 0 ? <em className="iv-tag warn" title="This spare part is on the job's list but Inventory has not issued it to the job yet">Not issued from inventory</em> : l.stock.issued < l.stock.qty ? <em className="iv-tag warn" title="Inventory has issued only part of this quantity">Issued {l.stock.issued} of {l.stock.qty}</em> : <em className="iv-tag ok" title="Issued from inventory to the job">Issued</em>)}</span>
                     <span className="r" data-l="Qty">{l.qty}</span>
                     <span className="r" data-l="Unit price">{money(l.unitPrice)}</span>
                     <span className="r iv-dcell" data-l="Discount">
                       <DiscountBox compact mode={l.discMode} value={l.discValue} base={l.amount} disabled={cancelled || !canDisc} onLive={(m, v) => setLiveLine((x) => ({ ...x, [l.id]: { mode: m, value: v } }))} onSave={(m, v) => saveLineDisc(l, m, v)} />
                     </span>
                     <span className="r iv-amt" data-l="Amount">{money(l.net ?? l.amount)}{l.discAmount > 0 && <small>was {money(l.amount)}</small>}</span>
-                    <span className="iv-x">{!cancelled && canEdit && (l.source === "MANUAL" || perm.removeEstimate === true) && <button type="button" aria-label="Remove this item" title="Remove" onClick={() => removeLine(l)}><Icon icon="mdi:trash-can-outline" width="18" height="18" /></button>}</span>
+                    <span className="iv-x">{!cancelled && canEdit && (l.source === "MANUAL" || perm.removeEstimate === true) && !(!inv.isSale && ((l.stock && l.stock.issued > 0) || (l.source === "MANUAL" && l.partId))) && <button type="button" aria-label="Remove this item" title="Remove" onClick={() => removeLine(l)}><Icon icon="mdi:trash-can-outline" width="18" height="18" /></button>}</span>
                   </div>
+                ))}
+                </Fragment>
                 ))}
                 {paidLock && <div className="iv-muted sm" style={{ padding: "10px 4px" }}><Icon icon="mdi:lock-outline" width="15" height="15" /> Paid in full: the invoice is locked.</div>}
                 {!cancelled && canEdit && perm.removeEstimate === true && inv.removedLines > 0 && <div className="sm" style={{ padding: "6px 4px 0" }}>{inv.removedLines} estimate item{inv.removedLines > 1 ? "s were" : " was"} removed from this invoice. <button type="button" className="btn btn-link btn-sm p-0 align-baseline" onClick={restoreRemoved}>Restore</button></div>}
@@ -794,7 +832,7 @@ ${(inv.doc?.terms || []).length ? `<div class="terms keep"><div style="font-size
                     <button type="submit" className="iv-btn" disabled={addingLine || !line.description.trim()}>Add</button>
                   </form>
                 )}
-                {!cancelled && canEdit && line.partId && !inv.isSale && <div className="iv-muted sm" style={{ padding: "6px 4px 0" }}><Icon icon="mdi:information-outline" width="14" height="14" /> Job invoice: this adds the item and its price only. The stock is not changed here (issue the part to the job from Inventory).</div>}
+                {!cancelled && canEdit && line.partId && !inv.isSale && <div className="iv-muted sm" style={{ padding: "6px 4px 0" }}><Icon icon="mdi:information-outline" width="14" height="14" /> The stock goes down by the quantity when you add this item (and comes back if you remove the line).</div>}
               </div>
 
               <div className="iv-bottom">
@@ -863,8 +901,14 @@ ${(inv.doc?.terms || []).length ? `<div class="terms keep"><div style="font-size
             {canPay && !jobOpen && (
               <section className="iv-card2">
                 {data.refreshing && <div className="pf-credit"><Spinner size="sm" /> Updating the invoice with the latest estimate... (payments open in a moment)</div>}
+                {partlyIssued.length > 0 && !inv.isSale && canEdit && (
+                  <div className="pf-credit" style={{ background: "#fffbeb", color: "#92400e", border: "1px solid #fcd34d", flexDirection: "column", alignItems: "stretch" }}>
+                    <div><Icon icon="mdi:alert-outline" width="16" height="16" /> <b>Not fully issued:</b> {partlyIssued.map((l) => `${l.description} (issued ${l.stock.issued} of ${l.stock.qty})`).join(", ")}. The payment cannot be recorded until Inventory issues the rest, or you charge only what was issued.</div>
+                    <button type="button" className="iv-tbtn mt-2" disabled={busy || reducing} onClick={() => reduceToIssued()}><Icon icon="mdi:tune-variant" width="16" height="16" /><span>Charge only the issued quantity</span></button>
+                  </div>
+                )}
                 <label className="iv-switch" style={{ fontSize: ".82rem", margin: "0 0 8px" }}><input type="checkbox" checked={printAfterPay} onChange={(e) => { setPrintAfterPay(e.target.checked); try { localStorage.setItem("apm_print_after_pay", e.target.checked ? "1" : "0"); } catch (_) { /* ignore */ } }} /><span>Print the invoice after the payment</span></label>
-                <PayForm methods={data.methods} balance={T.balance} credit={inv.creditAmount || 0} busy={paying || !!data.refreshing}
+                <PayForm methods={data.methods} balance={T.balance} credit={inv.creditAmount || 0} busy={paying || !!data.refreshing || reducing}
                   onSubmit={async (...a) => { const ok = await submitPays(...a); if (ok && printAfterPay) { try { await refetch(); } catch (_) { /* print what is there */ } setPrintNext(true); } return ok; }} />
               </section>
             )}
@@ -936,7 +980,7 @@ ${(inv.doc?.terms || []).length ? `<div class="terms keep"><div style="font-size
           <button type="button" className="iv-tbtn solid" onClick={onHide}><Icon icon="mdi:close" width="18" height="18" /><span>Close</span></button>
         </div>
       </header>
-      <Modal.Body className="iv-body"><div className="iv-wrap">{body()}</div></Modal.Body>
+      <Modal.Body className="iv-body"><div className="iv-wrap">{body()}</div>{reducing && <div style={{ position: "absolute", inset: 0, zIndex: 20, background: "rgba(241,245,249,.82)", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 10, color: "#0f172a", fontWeight: 600 }}><Spinner animation="border" /><div>Updating the invoice...</div></div>}</Modal.Body>
     </Modal>
   );
 }

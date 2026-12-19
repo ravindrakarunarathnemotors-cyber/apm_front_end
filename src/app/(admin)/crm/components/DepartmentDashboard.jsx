@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { Badge, Button, ButtonGroup, Card, Col, Form, FormControl, InputGroup, ProgressBar, Row, Spinner, Table } from "react-bootstrap";
+import { Badge, Button, ButtonGroup, Card, Col, Form, FormControl, InputGroup, ProgressBar, Row, Spinner } from "react-bootstrap";
 import { Icon } from "@iconify/react";
 import JobStartBadge from "./JobStartBadge";
 import { useGetJobBayStatusQuery } from "./bayStationApi"; // badge: sent to a bay, not finished yet
@@ -120,6 +120,55 @@ function StageTime({ job }) {
     </span>
   ) : (
     <span className="small text-muted d-inline-flex align-items-center gap-1"><Icon icon="mdi:timer-sand" width="14" height="14" /> in stage {text}</span>
+  );
+}
+
+// left bar of a job card: red = this stage is open too long, green = completed, grey = cancelled (appointment colours win)
+const toneOf = (j) => (j.status === "COMPLETED" ? "dd-done" : j.status === "CANCELLED" ? "dd-off" : isOverdue(j) ? "dd-late" : "");
+const cardClass = (j) => apptRowClass(j) || toneOf(j);
+const initialOf = (n) => (n || "?").trim().charAt(0).toUpperCase();
+
+// The filters and the column titles stay on top while the list scrolls. They stop right under the app's fixed top bar:
+// its height is measured on the screen (only a short fixed / sticky element that touches the top of the screen counts).
+function useStickyTop() {
+  const [top, setTop] = useState(0);
+  useEffect(() => {
+    const measure = () => {
+      let best = 0;
+      const bar = document.querySelector(".dd-stickybar");
+      for (const x of [Math.floor(window.innerWidth * 0.5), Math.floor(window.innerWidth * 0.1)]) {
+        for (const el of document.elementsFromPoint(x, 4)) {
+          if (el.closest(".dd-stickybar")) continue;
+          for (let n = el; n && n !== document.body && n !== document.documentElement; n = n.parentElement) {
+            if (bar && n.contains(bar)) break; // a wrapper around the whole page is not a top bar
+            const pos = getComputedStyle(n).position;
+            if (pos !== "fixed" && pos !== "sticky") continue;
+            const r = n.getBoundingClientRect();
+            if (r.top <= 8 && r.bottom > 20 && r.bottom <= 220) best = Math.max(best, r.bottom);
+          }
+        }
+      }
+      setTop(best > 0 ? Math.round(best) - 1 : 0);
+    };
+    measure();
+    const t = setTimeout(measure, 800);
+    window.addEventListener("resize", measure);
+    return () => { clearTimeout(t); window.removeEventListener("resize", measure); };
+  }, []);
+  return top;
+}
+
+// the Reports chips can be many: show about two rows, "Show all" opens the rest
+function ReportsBox({ children }) {
+  const ref = useRef(null);
+  const [open, setOpen] = useState(false);
+  const [over, setOver] = useState(false);
+  useEffect(() => { const el = ref.current; if (el) setOver(el.scrollHeight > 64); });
+  return (
+    <div>
+      <div ref={ref} className={`dd-rep-in ${open ? "open" : ""}`}>{children}</div>
+      {(over || open) && <button type="button" className="dd-rep-t" onClick={() => setOpen((v) => !v)}>{open ? "Show less" : "Show all"}<Icon icon={open ? "mdi:chevron-up" : "mdi:chevron-down"} width="14" height="14" /></button>}
+    </div>
   );
 }
 
@@ -314,6 +363,7 @@ export function ActionMenu({ id, actions, label, icon, variant = "outline-second
 
 export default function DepartmentDashboard({ department }) {
   const { can } = usePermissions();
+  const stickyTop = useStickyTop();
   const ui = getDepartmentUi(department); // icon + colour of the department
   const COLOR = ui.color;
 
@@ -603,6 +653,26 @@ export default function DepartmentDashboard({ department }) {
     );
   };
 
+  const dateRow = (cls) => (
+    <Row className={`g-2 align-items-end mt-1 ${cls}`}>
+            <Col xs={6} md={3} lg={2}>
+              <label className="form-label small fw-semibold text-muted mb-1">From date</label>
+              <FormControl type="date" value={from} max={to || undefined} onChange={(e) => setFrom(e.target.value)} aria-label="From date" title="From date (job created)" /></Col>
+            <Col xs={6} md={3} lg={2}>
+              <label className="form-label small fw-semibold text-muted mb-1">To date</label>
+              <FormControl type="date" value={to} min={from || undefined} onChange={(e) => setTo(e.target.value)} aria-label="To date" title="To date (job created)" /></Col>
+            <Col xs={12} md="auto" className="d-flex flex-wrap gap-1">
+              {[["Today", 0], ["7 days", 6], ["30 days", 29]].map(([l, d]) => {
+                const iso = (x) => `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, "0")}-${String(x.getDate()).padStart(2, "0")}`;
+                const t = new Date(); const f = new Date(); f.setDate(t.getDate() - d);
+                const on = from === iso(f) && to === iso(t);
+                return <Button key={l} size="sm" variant={on ? "dark" : "outline-secondary"} style={{ minHeight: 40, borderRadius: 8 }} onClick={() => { setFrom(iso(f)); setTo(iso(t)); }}>{l}</Button>;
+              })}
+              {(from || to) && <Button size="sm" variant="link" onClick={() => { setFrom(""); setTo(""); }}>Clear dates</Button>}
+            </Col>
+    </Row>
+  );
+
   return (
     <div className="dd-root">
       <style>{`
@@ -650,13 +720,43 @@ export default function DepartmentDashboard({ department }) {
         .dd-skel::after { content: ""; position: absolute; inset: 0; transform: translateX(-100%); background: linear-gradient(90deg, transparent, rgba(255,255,255,.7), transparent); animation: dd-shimmer 1.2s infinite; }
         @keyframes dd-shimmer { 100% { transform: translateX(100%); } }
         @media (prefers-reduced-motion: reduce) { .dd-skel::after { animation: none; } }
+        /* one card per job: five columns on a desktop (same as the header line), three on a tablet, the old cards on a phone */
+        .dd-stickybar { position: sticky; top: var(--dd-top, 0px); z-index: 15; background: #fff; padding: 8px 8px 8px; box-shadow: 0 8px 10px -8px rgba(15,23,42,.28); }
+        @media (min-width: 768px) { .dd-stickybar { padding: 12px 16px 0; margin-bottom: 8px; } }
+        .dd-jh, .dd-jc { display: grid; grid-template-columns: minmax(0, 27fr) minmax(0, 22fr) minmax(0, 17fr) minmax(0, 17fr) minmax(170px, 14fr); column-gap: 16px; }
+        .dd-jh { padding: 10px 18px 8px; color: #6b7280; font-size: .7rem; letter-spacing: .06em; text-transform: uppercase; font-weight: 600; }
+        .dd-jc { background: #f1f4f8; border: 1px solid #dde2ea; border-left: 4px solid #e5e7eb; border-radius: 12px; padding: 16px 18px 16px 16px; box-shadow: 0 1px 2px rgba(16,24,40,.05); transition: box-shadow .15s, border-color .15s; font-size: .86rem; overflow-wrap: anywhere; }
+        .dd-jc:hover { box-shadow: 0 6px 18px rgba(16,24,40,.12); border-color: #c5ccd8; border-left-color: inherit; }
+        .dd-jc.dd-up { border-left-color: #16a34a; } .dd-jc.dd-today { background: #fdf5dc; border-left-color: #c8102e; }
+        .dd-jc.dd-late { border-left-color: #dc2626; } .dd-jc.dd-done { border-left-color: #16a34a; } .dd-jc.dd-off { border-left-color: #9ca3af; color: #6b7280; }
+        .dd-m-card { background: #f1f4f8; }
+        .dd-m-card.dd-late { border-left: 3px solid #dc2626 !important; } .dd-m-card.dd-done { border-left: 3px solid #16a34a !important; } .dd-m-card.dd-off { border-left: 3px solid #9ca3af !important; }
+        .dd-lbl { display: none; color: #9ca3af; font-size: .64rem; letter-spacing: .06em; text-transform: uppercase; font-weight: 700; margin-bottom: 4px; }
+        @media (max-width: 1199.98px) {
+          .dd-jh { display: none; }
+          .dd-lbl { display: block; }
+          .dd-jc { grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr) minmax(0, .9fr); column-gap: 14px; row-gap: 8px; padding: 12px 14px 12px 12px; }
+          .dd-jc > div:nth-child(4) { grid-column: 1 / span 2; }
+          .dd-jc > div:nth-child(5) { grid-column: 3; align-self: end; }
+          .dd-jc .dd-id { margin-bottom: 6px; }
+        }
+        .dd-id { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; margin-bottom: 8px; }
+        .dd-when { color: #6b7280; font-size: .74rem; white-space: nowrap; }
+        .dd-cust { display: flex; align-items: center; gap: 10px; }
+        .dd-cust-t { min-width: 0; flex: 1; line-height: 1.25; } .dd-cust-n { font-weight: 700; color: #0f172a; overflow-wrap: anywhere; margin-bottom: 2px; }
+        .dd-people { display: flex; flex-direction: column; gap: 6px; font-size: .82rem; line-height: 1.3; }
+        .dd-people .dd-ln { display: flex; align-items: flex-start; gap: 6px; color: #374151; } .dd-people .dd-ln svg { margin-top: 2px; color: #9ca3af; flex: none; } .dd-people .dd-ln.sub { color: #6b7280; }
+        .dd-rep-in { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 4px; max-height: 62px; overflow: hidden; }
+        .dd-rep-in > div { display: flex !important; flex-direction: row !important; flex-wrap: wrap; gap: 4px; }
+        .dd-rep-in.open { max-height: none; overflow: visible; }
+        .dd-rep-t { border: 0; background: none; padding: 2px 0 0; color: #374151; font-size: .76rem; font-weight: 600; display: inline-flex; align-items: center; gap: 2px; } .dd-rep-t:hover { text-decoration: underline; }
+        .dd-jc .dd-act { display: flex; justify-content: flex-end; align-items: flex-start; } .dd-jc .dd-act > div { justify-content: flex-end; flex-wrap: wrap; }
         .dd-sticky { background: #fff; }
         .dd-tabs { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; padding-bottom: 2px; }
         .dd-tabs::-webkit-scrollbar { display: none; }
         .dd-tab { flex: 1 1 0; white-space: nowrap; min-height: 44px; padding: 0 14px; border-radius: 10px !important; }
         @media (max-width: 575.98px) { .dd-tab { flex: 0 0 auto; } .dd-title { font-size: 1.2rem; } .dd-head-ic { width: 38px; height: 38px; } }
         @media (max-width: 767.98px) {
-          .dd-sticky { position: sticky; top: 0; z-index: 6; padding: 8px 0; box-shadow: 0 6px 10px -8px rgba(15,23,42,.25); }
           .dd-m-card .btn, .dd-m-card .dropdown-toggle { min-height: 44px; font-weight: 600; }
           .dd-chips-row { flex-wrap: nowrap !important; overflow-x: auto; scrollbar-width: none; padding-bottom: 6px; }
           .dd-chips-row::-webkit-scrollbar { display: none; }
@@ -705,8 +805,8 @@ export default function DepartmentDashboard({ department }) {
         <Col xs={6} lg={3}><StatCard icon="mdi:calendar-today" label="Appointments today" value={stats.today} color="#d97706" /></Col>
       </Row>
 
-      <Card style={{ borderRadius: 12, overflow: "hidden", border: "1px solid #e5e7eb", boxShadow: "0 1px 2px rgba(16,24,40,.05)" }}>
-        <Card.Header className="border-0" style={{ background: "#fff", borderBottom: "1px solid #e5e7eb" }}>
+      <Card style={{ borderRadius: 12, border: "1px solid #e5e7eb", boxShadow: "0 1px 2px rgba(16,24,40,.05)" }}>
+        <Card.Header className={`border-0 ${(stats.overdue > 0 || overdue) ? "" : "d-none d-md-block"}`} style={{ background: "#fff", borderBottom: "1px solid #e5e7eb", borderRadius: "12px 12px 0 0" }}>
           {/* Overdue chip only (the per-stage count badges were removed) */}
           {(stats.overdue > 0 || overdue) && (
             <div className="d-flex flex-wrap gap-2 mb-3 dd-chips-row">
@@ -716,6 +816,11 @@ export default function DepartmentDashboard({ department }) {
             </div>
           )}
 
+          {dateRow("d-none d-md-flex")}
+        </Card.Header>
+
+        <Card.Body className="p-0">
+          <div className="dd-stickybar" style={{ "--dd-top": `${stickyTop}px` }}>
           {/* Search + status */}
           <Row className="g-2 align-items-center">
             <Col xs={12} md={7}>
@@ -747,24 +852,7 @@ export default function DepartmentDashboard({ department }) {
               </Form.Select>
             </Col>
           </Row>
-          {/* Date range (job created): filtered on the server */}
-          <Row className={`g-2 align-items-end mt-1 ${showFilters ? "" : "d-none d-md-flex"}`}>
-            <Col xs={6} md={3} lg={2}>
-              <label className="form-label small fw-semibold text-muted mb-1">From date</label>
-              <FormControl type="date" value={from} max={to || undefined} onChange={(e) => setFrom(e.target.value)} aria-label="From date" title="From date (job created)" /></Col>
-            <Col xs={6} md={3} lg={2}>
-              <label className="form-label small fw-semibold text-muted mb-1">To date</label>
-              <FormControl type="date" value={to} min={from || undefined} onChange={(e) => setTo(e.target.value)} aria-label="To date" title="To date (job created)" /></Col>
-            <Col xs={12} md="auto" className="d-flex flex-wrap gap-1">
-              {[["Today", 0], ["7 days", 6], ["30 days", 29]].map(([l, d]) => {
-                const iso = (x) => `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, "0")}-${String(x.getDate()).padStart(2, "0")}`;
-                const t = new Date(); const f = new Date(); f.setDate(t.getDate() - d);
-                const on = from === iso(f) && to === iso(t);
-                return <Button key={l} size="sm" variant={on ? "dark" : "outline-secondary"} style={{ minHeight: 40, borderRadius: 8 }} onClick={() => { setFrom(iso(f)); setTo(iso(t)); }}>{l}</Button>;
-              })}
-              {(from || to) && <Button size="sm" variant="link" onClick={() => { setFrom(""); setTo(""); }}>Clear dates</Button>}
-            </Col>
-          </Row>
+          {showFilters && dateRow("d-md-none")}
           {/* Status tabs: always visible, one row; swipe sideways when the screen is narrow */}
           <div className="dd-tabs mt-2" role="tablist" aria-label="Job status">
             {[
@@ -778,9 +866,10 @@ export default function DepartmentDashboard({ department }) {
               </Button>
             ))}
           </div>
-        </Card.Header>
+            <div className="dd-jh"><span>Job &amp; Customer</span><span>Stage</span><span>Appointment &amp; Team</span><span>Reports</span><span className="text-end">Action</span></div>
+          </div>
 
-        <Card.Body className="p-0">
+          <div className="p-2 p-md-3 pt-md-0">
           {isLoading ? (
             <div className="p-3 d-flex flex-column gap-3" aria-busy="true">
               {[0, 1, 2, 3, 4].map((n) => (
@@ -804,61 +893,45 @@ export default function DepartmentDashboard({ department }) {
             </div>
           ) : (
             <>
-              {/* Desktop / tablet */}
-              <div className="d-none d-xl-block">
-                <Table responsive className="align-middle mb-0 dd-table">
-                  <thead>
-                    <tr>
-                      <th style={{ width: 104 }}>Job</th>
-                      <th style={{ width: "19%" }}>Customer / Vehicle</th>
-                      <th style={{ width: "19%" }}>Stage</th>
-                      <th style={{ width: "12%" }}>Appointment</th>
-                      <th style={{ width: "12%" }}>Assigned to</th>
-                      <th style={{ width: "16%" }}>Reports</th>
-                      <th className="text-end">Action</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {shown.map((j) => (
-                      <tr key={j.id} className={apptRowClass(j)}>
-                        <td>
-                          <span className="dd-jobno">{j.jobNo}</span>
-                          <TransferTag job={j} />
-                          <div><small className="text-muted">{fmtDate(j.createdAt)}</small></div>
-                          {j.updatedAt && <div><small className="text-muted" title="Last updated">upd. {since(j.updatedAt)} ago</small></div>}
-                        </td>
-                        <td>
-                          <div className="d-flex align-items-center gap-2">
-                            <span className="dd-avatar">{(j.customerName || "?").trim().charAt(0).toUpperCase()}</span>
-                            <div className="lh-sm flex-grow-1" style={{ minWidth: 0 }}>
-                              <div className="fw-bold text-break" style={{ color: "#0f172a" }}>{j.customerName}</div>
-                              {j.regNo ? <span className="dd-plate mt-1">{j.regNo}</span> : <small className="text-muted">-</small>}
-                              {j.customerMatter && <div className="small text-muted fst-italic text-truncate mt-1" title={j.customerMatter}>“{j.customerMatter}”</div>}
-                            </div>
-                            <ContactButtons job={j} size={32} />
-                          </div>
-                        </td>
-                        <td><StageCell job={j} bay={bayStatus?.[j.id]} /></td>
-                        <td><AppointmentCell job={j} /></td>
-                        <td className="small lh-sm">
-                          <div className="d-flex align-items-start gap-1"><Icon icon="mdi:account-tie-outline" width="15" height="15" className="text-muted mt-1 flex-shrink-0" /><span className="text-break">{j.consultantName || "-"}</span></div>
-                          {j.consultantMobile && <div className="text-muted ms-4">{j.consultantMobile}</div>}
-                          {(j.teamName || j.bayName) && (
-                            <div className="d-flex align-items-start gap-1 mt-1 text-muted"><Icon icon="mdi:account-group-outline" width="15" height="15" className="mt-1 flex-shrink-0" /><span className="text-break">{[j.teamName, j.bayName].filter(Boolean).join(" · ")}</span></div>
-                          )}
-                        </td>
-                        <td><JobReportsCell rep={reports?.[j.id]} onSheet={(id) => setSheetJobId(id || j.id)} onInvoice={(id) => setInvoiceJobId(id || j.id)} /></td>
-                        <td className="text-end"><ViewButton job={j} /></td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </Table>
+              {/* Tablet + desktop: one card per job (3 columns on a tablet, 5 on a desktop) */}
+              <div className="d-none d-md-flex flex-column gap-2">
+                {shown.map((j) => (
+                  <div key={j.id} className={`dd-jc ${cardClass(j)}`}>
+                    <div>
+                      <div className="dd-id">
+                        <span className="dd-jobno">{j.jobNo}</span>
+                        <span className="dd-when" title={j.updatedAt ? `Last updated ${since(j.updatedAt)} ago` : ""}>{j.createdAt ? new Date(j.createdAt).toLocaleDateString("en-GB", { day: "2-digit", month: "short" }) : "-"}{j.updatedAt ? ` · upd ${since(j.updatedAt)} ago` : ""}</span>
+                      </div>
+                      <div className="dd-cust">
+                        <span className="dd-avatar">{initialOf(j.customerName)}</span>
+                        <div className="dd-cust-t">
+                          <div className="dd-cust-n">{j.customerName}</div>
+                          {j.regNo ? <span className="dd-plate">{j.regNo}</span> : <small className="text-muted">-</small>}
+                        </div>
+                        <ContactButtons job={j} size={32} />
+                      </div>
+                      {j.customerMatter && <div className="small text-muted fst-italic text-truncate mt-1" title={j.customerMatter}>“{j.customerMatter}”</div>}
+                      <TransferTag job={j} />
+                    </div>
+                    <div><span className="dd-lbl">Stage</span><StageCell job={j} bay={bayStatus?.[j.id]} /></div>
+                    <div>
+                      <span className="dd-lbl">Appointment &amp; team</span>
+                      <div className="dd-people">
+                        <AppointmentCell job={j} />
+                        <div className="dd-ln"><Icon icon="mdi:account-tie-outline" width="15" height="15" /><span className="text-break">{j.consultantName || "-"}{j.consultantMobile ? <span className="text-muted"> · {j.consultantMobile}</span> : null}</span></div>
+                        {(j.teamName || j.bayName) && <div className="dd-ln sub"><Icon icon="mdi:account-group-outline" width="15" height="15" /><span className="text-break">{[j.teamName, j.bayName].filter(Boolean).join(" · ")}</span></div>}
+                      </div>
+                    </div>
+                    <div><span className="dd-lbl">Reports</span><ReportsBox><JobReportsCell rep={reports?.[j.id]} onSheet={(id) => setSheetJobId(id || j.id)} onInvoice={(id) => setInvoiceJobId(id || j.id)} /></ReportsBox></div>
+                    <div className="dd-act"><ViewButton job={j} /></div>
+                  </div>
+                ))}
               </div>
 
-              {/* Phone / small tablet: cards */}
-              <div className="d-xl-none p-2 d-flex flex-column gap-2">
+              {/* Phone: cards */}
+              <div className="d-md-none d-flex flex-column gap-2">
                 {shown.map((j) => (
-                  <div key={j.id} className={`dd-m-card p-2 bg-white ${apptRowClass(j)}`}>
+                  <div key={j.id} className={`dd-m-card p-2 ${cardClass(j)}`}>
                     <div className="d-flex justify-content-between align-items-center gap-2 flex-wrap">
                       <div className="d-flex align-items-center gap-2 flex-wrap">
                         <span className="dd-jobno">{j.jobNo}</span>
@@ -886,6 +959,7 @@ export default function DepartmentDashboard({ department }) {
               </div>
             </>
           )}
+          </div>
           {!isLoading && !isError && (pageData?.total || 0) > 0 && (
             <div className="d-flex align-items-center justify-content-between gap-2 flex-wrap p-3 border-top">
               <small className="text-muted d-inline-flex align-items-center gap-2">

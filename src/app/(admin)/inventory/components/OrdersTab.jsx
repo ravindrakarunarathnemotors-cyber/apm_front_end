@@ -8,6 +8,7 @@ import Swal from "sweetalert2";
 import { useAnswerSpareQuoteMutation, useGetEmployeesQuery, useGetInventoryItemsQuery, useGetInventoryLookupsQuery, useGetSpareOrdersQuery, useGetSpareQuotesQuery, useJobPartActionMutation, useReplaceSpareQuoteMutation } from "@/store/features/apiSlice";
 import { useGetIssueSignatureQuery } from "./signatureApi";
 import { Empty, Loader, Panel, StatusBadge, money, qtyFmt, when } from "./inventoryUi";
+import { useReplaceJobPartItemMutation } from "@/app/(admin)/crm/components/inventoryJobIssueApi";
 
 // Tabs in the order of the work: what needs doing now, what waits for the customer, what is finished
 const TABS = [
@@ -199,7 +200,7 @@ function LineActionModal({ job, line, action, onClose }) {
 function ReplaceQuoteModal({ job, quote, onClose, onDone }) {
   const [q, setQ] = useState("");
   const [term, setTerm] = useState("");
-  const [qty, setQty] = useState("1");
+  const [qty, setQty] = useState(String(quote.qty ?? 1));   // the quantity the job asked for (change it when a different quantity was received)
   useEffect(() => { const t = setTimeout(() => setTerm(q.trim()), 250); return () => clearTimeout(t); }, [q]);
   const { data, isFetching } = useGetInventoryItemsQuery({ q: term, page: 1, pageSize: 15 });
   const items = data?.items || [];
@@ -223,7 +224,7 @@ function ReplaceQuoteModal({ job, quote, onClose, onDone }) {
         <button type="button" className="lm-close" onClick={onClose} disabled={isLoading} aria-label="Close"><Icon icon="mdi:close" width="20" height="20" /></button>
       </div>
       <div className="lm-body">
-        <div className="lm-part"><div className="lm-ps">Third-party item</div><div className="lm-pn">{quote.description}</div></div>
+        <div className="lm-part"><div className="lm-ps">Third-party item · Qty requested: <b>{quote.qty ?? 1}</b></div><div className="lm-pn">{quote.description}</div></div>
         <p className="lm-hint">Search the item you ordered and received into the Inventory. It replaces this third-party item on the job, then you can issue it to the technician.</p>
         <div className="d-flex gap-2 mb-2">
           <FormControl autoFocus value={q} onChange={(e) => setQ(e.target.value)} autoComplete="off" placeholder="Search by name, part no, brand, barcode" />
@@ -232,6 +233,55 @@ function ReplaceQuoteModal({ job, quote, onClose, onDone }) {
         <div style={{ border: "1px solid #e2e8f0", borderRadius: 12, overflow: "hidden", maxHeight: 340, overflowY: "auto", marginBottom: 14 }}>
           {isFetching && items.length === 0 && <div className="p-3 small text-muted">Searching...</div>}
           {!isFetching && items.length === 0 && <div className="p-3 small text-muted">No item found. Add the item in Inventory, Items first, then receive it with a GRN.</div>}
+          {items.map((it) => (
+            <button type="button" key={it.id} disabled={isLoading} onClick={() => choose(it)} className="d-flex align-items-center gap-3 w-100 text-start border-0 bg-white px-3 py-2" style={{ borderBottom: "1px solid #f1f5f9" }}>
+              <span className="flex-grow-1" style={{ minWidth: 0 }}>
+                <b className="d-block" style={{ overflowWrap: "anywhere" }}>{it.name}</b>
+                <small className="text-muted">{[it.partNo, it.brand, it.quality].filter(Boolean).join(" · ") || "-"}</small>
+              </span>
+              <span className="text-end text-nowrap"><b className="d-block">LKR {money(it.price)}</b><small className={it.available > 0 ? "text-success" : "text-danger"}>{it.available > 0 ? `${qtyFmt(it.available)} in stock` : "Out of stock"}</small></span>
+            </button>
+          ))}
+        </div>
+      </div>
+      <div className="lm-foot"><Button className="lm-cancel" onClick={onClose} disabled={isLoading}>Cancel</Button></div>
+    </Modal>
+  );
+}
+
+/* ---------- Replace the item of a spare part line that is not issued ---------- */
+function ReplaceLineModal({ job, line, onClose, onDone }) {
+  const [q, setQ] = useState("");
+  const [term, setTerm] = useState("");
+  useEffect(() => { const t = setTimeout(() => setTerm(q.trim()), 250); return () => clearTimeout(t); }, [q]);
+  const { data, isFetching } = useGetInventoryItemsQuery({ q: term, page: 1, pageSize: 15 });
+  const items = (data?.items || []).filter((it) => it.id !== line.partId);
+  const [run, { isLoading }] = useReplaceJobPartItemMutation();
+  const esc = (s) => String(s ?? "").replace(/</g, "&lt;");
+  const choose = async (it) => {
+    const c = await Swal.fire({
+      title: "Replace this item?", icon: "question", showCancelButton: true, confirmButtonText: "Replace",
+      html: `<div style="text-align:left;font-size:.92rem"><div style="color:#64748b">Now</div><b>${esc(line.name)}</b> x ${line.qty} · LKR ${money(line.unitPrice)} each<div style="margin-top:8px;color:#64748b">Will be replaced by</div><b>${esc(it.name)}</b> x ${line.qty} · LKR ${money(it.price)} each<div style="color:#64748b;margin-top:8px;font-size:.85rem">The job invoice changes to the new item and its price.</div></div>`,
+    });
+    if (!c.isConfirmed) return;
+    try { const r = await run({ jobId: job.jobId, lineId: line.id, partId: it.id }).unwrap(); onDone(r.line); }
+    catch (ex) { Swal.fire({ title: "Failed", text: ex?.data?.message || "Could not replace the item.", icon: "error" }); }
+  };
+  return (
+    <Modal show onHide={isLoading ? undefined : onClose} centered enforceFocus={false} dialogClassName="lm-dialog" contentClassName="lm-content">
+      <style>{LM_CSS}</style>
+      <div className="lm-head">
+        <span className="lm-ic"><Icon icon="mdi:swap-horizontal" width="24" height="24" /></span>
+        <div style={{ minWidth: 0 }}><h5>Replace the item</h5><small>{job.jobNo}{job.regNo ? ` · ${job.regNo}` : ""}</small></div>
+        <button type="button" className="lm-close" onClick={onClose} disabled={isLoading} aria-label="Close"><Icon icon="mdi:close" width="20" height="20" /></button>
+      </div>
+      <div className="lm-body">
+        <div className="lm-part"><div className="lm-ps">Now on the job · Qty <b>{line.qty}</b> · LKR {money(line.unitPrice)} each</div><div className="lm-pn">{line.name}</div></div>
+        <p className="lm-hint">Choose the item to use instead. The price comes from the new item and the job invoice changes with it. The quantity stays the same.</p>
+        <FormControl autoFocus className="mb-2" value={q} onChange={(e) => setQ(e.target.value)} autoComplete="off" placeholder="Search by name, part no, brand, barcode" />
+        <div style={{ border: "1px solid #e2e8f0", borderRadius: 12, overflow: "hidden", maxHeight: 340, overflowY: "auto", marginBottom: 14 }}>
+          {isFetching && items.length === 0 && <div className="p-3 small text-muted">Searching...</div>}
+          {!isFetching && items.length === 0 && <div className="p-3 small text-muted">No item found.</div>}
           {items.map((it) => (
             <button type="button" key={it.id} disabled={isLoading} onClick={() => choose(it)} className="d-flex align-items-center gap-3 w-100 text-start border-0 bg-white px-3 py-2" style={{ borderBottom: "1px solid #f1f5f9" }}>
               <span className="flex-grow-1" style={{ minWidth: 0 }}>
@@ -325,7 +375,7 @@ function IssueAllModal({ job, onClose }) {
 function LineActions({ o, l, onAct }) {
   const net = l.issued - l.returned;
   const remaining = Math.max(0, l.qty - net);
-  if (!l.partId) return <small className="text-muted text-nowrap">Manual item</small>;
+  if (!l.partId) return <span className="d-inline-flex align-items-center gap-2"><small className="text-muted text-nowrap">Manual item</small>{net <= 0 && <Button size="sm" variant="outline-secondary" className="d-inline-flex align-items-center gap-1 text-nowrap" onClick={() => onAct({ job: o, line: l, action: "replace" })}><Icon icon="mdi:swap-horizontal" width="15" height="15" /> Replace</Button>}</span>;
   return (
     <div className="d-inline-flex align-items-center gap-1 so-actions">
       {remaining > 0 && (
@@ -339,6 +389,7 @@ function LineActions({ o, l, onAct }) {
           {l.qty - net - l.reserved > 0 && <Dropdown.Item className="so-mi" onClick={() => onAct({ job: o, line: l, action: "reserve" })}><span className="so-mi-i text-primary"><Icon icon="mdi:lock-outline" width="18" height="18" /></span>Reserve</Dropdown.Item>}
           {l.reserved > 0 && <Dropdown.Item className="so-mi" onClick={() => onAct({ job: o, line: l, action: "release" })}><span className="so-mi-i text-warning"><Icon icon="mdi:lock-open-variant-outline" width="18" height="18" /></span>Release reservation</Dropdown.Item>}
           {net > 0 && <Dropdown.Item className="so-mi" onClick={() => onAct({ job: o, line: l, action: "return" })}><span className="so-mi-i text-success"><Icon icon="mdi:undo-variant" width="18" height="18" /></span>Return unused</Dropdown.Item>}
+          {net <= 0 && l.reserved <= 0 && <Dropdown.Item className="so-mi" onClick={() => onAct({ job: o, line: l, action: "replace" })}><span className="so-mi-i text-secondary"><Icon icon="mdi:swap-horizontal" width="18" height="18" /></span>Replace item</Dropdown.Item>}
           {remaining <= 0 && l.reserved <= 0 && net <= 0 && <Dropdown.ItemText className="small text-muted">No actions</Dropdown.ItemText>}
         </Dropdown.Menu>
       </Dropdown>
@@ -663,7 +714,7 @@ export default function OrdersTab() {
                         <div key={x.id} className={`ov-q ${x.status === "QUOTED" ? "" : "waiting"}`}>
                           {x.photoUrl ? <a href={x.photoUrl} target="_blank" rel="noreferrer"><img src={x.photoUrl} alt="Part" className="rounded" style={{ width: 52, height: 52, objectFit: "cover" }} /></a> : <Icon icon="mdi:image-off-outline" width="36" height="36" className="text-muted" />}
                           <div className="flex-grow-1" style={{ minWidth: 170 }}>
-                            <div>{x.description}{x.extraSeq ? <Badge bg="warning" text="dark" className="ms-2">Extra #{x.extraSeq}</Badge> : null}{x.extraStatus === "OPEN" ? <Badge bg="light" text="dark" className="ms-2 border" title="Price it so the estimate can be made. It is issued only after the customer approves.">For the estimate · not approved yet</Badge> : null}</div>
+                            <div>{x.description} <Badge bg="light" text="dark" className="ms-1 border">Qty {x.qty ?? 1}</Badge>{x.extraSeq ? <Badge bg="warning" text="dark" className="ms-2">Extra #{x.extraSeq}</Badge> : null}{x.extraStatus === "OPEN" ? <Badge bg="light" text="dark" className="ms-2 border" title="Price it so the estimate can be made. It is issued only after the customer approves.">For the estimate · not approved yet</Badge> : null}</div>
                             <small className="text-muted">Requested {when(x.createdAt)}{x.quotedNote ? ` · ${x.quotedNote}` : ""}</small>
                           </div>
                           {/* customer approved (and not an unapproved Extra Job Scope): the item is ordered and received into the Inventory, so it is issued by choosing that item; before that only the price is entered */}
@@ -691,7 +742,8 @@ export default function OrdersTab() {
       </div>
       {issueAllJob && <IssueAllModal job={sel && sel.jobId === issueAllJob.jobId ? sel : issueAllJob} onClose={() => setIssueAllJob(null)} />}
       {replaceQ && <ReplaceQuoteModal job={replaceQ.job} quote={replaceQ.quote} onClose={() => setReplaceQ(null)} onDone={(line) => { const job = replaceQ.job; setReplaceQ(null); refetch(); refetchQuotes(); setAct({ job, line, action: "issue" }); }} />}
-      {act && <LineActionModal job={act.job} line={act.line} action={act.action} onClose={() => setAct(null)} />}
+      {act && act.action === "replace" && <ReplaceLineModal job={act.job} line={act.line} onClose={() => setAct(null)} onDone={() => { setAct(null); refetch(); }} />}
+      {act && act.action !== "replace" && <LineActionModal job={act.job} line={act.line} action={act.action} onClose={() => setAct(null)} />}
     </Panel>
   );
 }

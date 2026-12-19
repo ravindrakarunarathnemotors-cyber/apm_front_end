@@ -31,6 +31,20 @@ const moduleRoutes = {
    'System Update': '/active_services',
 }
 
+// Small coloured tags on a notification (what it is about), worked out from its title + text. Only for "My Jobs" notifications.
+const TAGS = [
+  [/extra job scope/i, 'Extra Job Scope', '#334155', '#e2e8f0'],
+  [/third party/i, 'Third party', '#1e40af', '#dbeafe'],
+  [/\badded\b/i, 'Added', '#15803d', '#dcfce7'],
+  [/\bremoved\b|\bcancelled\b/i, 'Removed', '#9a3412', '#ffedd5'],
+  [/\bquantity\b/i, 'Qty changed', '#92400e', '#fef3c7'],
+]
+const tagsOf = (n) => {
+  if (!n._mine) return []
+  const text = `${n.event_type || ''} ${n.message_template || ''}`
+  return TAGS.filter(([re]) => re.test(text)).map(([, label, color, bg]) => ({ label, color, bg }))
+}
+
 const Notifications = () => {
   const [page, setPage] = useState(1)
   const [mineLimit, setMineLimit] = useState(10)      // my notifications: 10 first, +10 on every "See more"
@@ -283,8 +297,13 @@ const markNotificationClickAsRead = async (notif) => {
                 className={`py-2 border-bottom-dashed ${isUnread ? 'notification-unread' : ''}`}
               >
                 <div className="d-flex justify-content-between">
-                  <small className="text-muted">{formatTimeAgo(notif.created_at)}</small>
-                  {isUnread && <Badge bg="primary" pill style={{ fontSize: '10px' }}>New</Badge>}
+                  <span className="d-flex align-items-center flex-wrap" style={{ gap: 4, minWidth: 0 }}>
+                    <small className="text-muted me-1">{formatTimeAgo(notif.created_at)}</small>
+                    {tagsOf(notif).map((t) => (
+                      <span key={t.label} style={{ color: t.color, background: t.bg, borderRadius: 999, padding: '0 7px', fontSize: '10px', fontWeight: 600, lineHeight: '16px', whiteSpace: 'nowrap' }}>{t.label}</span>
+                    ))}
+                  </span>
+                  {isUnread && <Badge bg="primary" pill className="flex-shrink-0 align-self-start ms-2" style={{ fontSize: '10px', whiteSpace: 'nowrap' }}>New</Badge>}
                 </div>
                 <div className="d-flex align-items-center mt-1">
                   <div className="flex-shrink-0">
@@ -294,9 +313,10 @@ const markNotificationClickAsRead = async (notif) => {
                         style={{ color: isHovered ? '#28a745' : '#555' }}
                      />
                   </div>
-                  <div className="flex-grow-1 text-truncate">
-                    <h6 className="my-0 fs-13">{notif.event_type}</h6>
-                    <small className="text-muted d-block text-truncate" style={{ maxWidth: '250px' }}>
+                  <div className="flex-grow-1" style={{ minWidth: 0 }}>
+                    <h6 className="my-0 fs-13 text-wrap">{notif.event_type}</h6>
+                    {/* my notifications: the text is the useful part (what changed), so it wraps over 2 lines instead of being cut at one */}
+                    <small className="text-muted d-block" style={notif._mine ? { maxWidth: '280px', whiteSpace: 'normal', overflow: 'hidden', display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical' } : { maxWidth: '250px', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
                        {notif.message_template}
                     </small>
                   </div>

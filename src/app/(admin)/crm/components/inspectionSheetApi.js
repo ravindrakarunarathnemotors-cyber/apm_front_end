@@ -12,6 +12,10 @@ const inspectionSheetApi = apiSlice.injectEndpoints({
       query: () => "/inspection_sheet/inspection-sheet-jobs",
       providesTags: ["Evidence"],
     }),
+    sendInspectionSheet: builder.mutation({       // { jobId, html, phone? } -> SMS with the link of the sheet to the customer
+      query: ({ jobId, ...body }) => ({ url: `/inspection_sheet/jobs/${jobId}/inspection-sheet/send`, method: "POST", body }),
+      invalidatesTags: ["Evidence"],
+    }),
     saveInspectionSheet: builder.mutation({       // { jobId, a, fluid, b, notes, headMechanic, supervisor, date }
       query: ({ jobId, ...body }) => ({ url: `/inspection_sheet/jobs/${jobId}/inspection-sheet`, method: "PUT", body }),
       invalidatesTags: ["Evidence"],
@@ -19,4 +23,4 @@ const inspectionSheetApi = apiSlice.injectEndpoints({
   }),
 });
 
-export const { useGetInspectionSheetQuery, useGetInspectionSheetJobsQuery, useSaveInspectionSheetMutation } = inspectionSheetApi;
+export const { useGetInspectionSheetQuery, useGetInspectionSheetJobsQuery, useSaveInspectionSheetMutation, useSendInspectionSheetMutation } = inspectionSheetApi;

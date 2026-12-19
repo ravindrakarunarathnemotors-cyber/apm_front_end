@@ -14,7 +14,7 @@ export default function QuotesTab() {
 
   const reply = async (q) => {
     const r = await Swal.fire({
-      title: `Quotation · ${q.jobNo}`, text: q.description, input: "number", inputLabel: "Quoted price (LKR)", inputValue: q.quotedPrice || "",
+      title: `Quotation · ${q.jobNo}`, text: `${q.description} (Qty ${q.qty ?? 1})`, input: "number", inputLabel: `Quoted price (LKR) for the whole quantity (${q.qty ?? 1})`, inputValue: q.quotedPrice || "",
       inputAttributes: { min: 0, step: "any" }, showCancelButton: true, confirmButtonText: "Save price",
       inputValidator: (v) => (!(Number(v) > 0) ? "Enter a valid price" : undefined),
     });
@@ -38,13 +38,14 @@ export default function QuotesTab() {
         <Alert variant="danger" className="d-flex justify-content-between align-items-center"><span>Failed to load quotations.</span><Button size="sm" variant="outline-danger" onClick={refetch}>Retry</Button></Alert>
       ) : data.length === 0 ? <Empty text="No quotation requests" icon="mdi:file-document-outline" /> : (
         <Table responsive hover className="align-middle mb-0">
-          <thead className="table-light"><tr><th>Job</th><th>Photo</th><th>Description</th><th>Requested</th><th>Status</th><th className="text-end">Quoted (LKR)</th><th /></tr></thead>
+          <thead className="table-light"><tr><th>Job</th><th>Photo</th><th>Description</th><th className="text-end">Qty</th><th>Requested</th><th>Status</th><th className="text-end">Quoted (LKR)</th><th /></tr></thead>
           <tbody>
             {data.map((q) => (
               <tr key={q.id}>
                 <td><div className="fw-semibold">{q.jobNo}</div><small className="text-muted">{q.regNo}</small></td>
                 <td>{q.photoUrl ? <a href={q.photoUrl} target="_blank" rel="noreferrer"><img src={q.photoUrl} alt="Part" className="rounded" style={{ width: 48, height: 48, objectFit: "cover" }} /></a> : "-"}</td>
                 <td style={{ maxWidth: 320 }}>{q.description}</td>
+                <td className="text-end fw-semibold">{q.qty ?? 1}</td>
                 <td className="small text-nowrap">{when(q.createdAt)}</td>
                 <td><StatusBadge status={q.status === "QUOTED" ? "Quoted" : "Waiting for price"} /></td>
                 <td className="text-end fw-semibold">{q.quotedPrice != null ? money(q.quotedPrice) : "-"}</td>

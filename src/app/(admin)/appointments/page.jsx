@@ -1,10 +1,10 @@
 "use client";
 
 // Jobs Dashboard > "Appointments" tab   ->   src\app\(admin)\appointments\page.jsx   (route /appointments)
-// Appointments created in the CRM wait here until "Create job" starts the job.
+// Appointments created in the CRM wait here until "Create job" starts the job. The whole dashboard is AppointmentsDashboard.
 import { Icon } from "@iconify/react";
-import JobsTabs from "../crm/components/JobsTabs";                       // src/app/(admin)/crm/components/JobsTabs.jsx
-import AppointmentsPanel from "../crm/components/AppointmentsPanel";     // src/app/(admin)/crm/components/AppointmentsPanel.jsx
+import JobsTabs from "../crm/components/JobsTabs";                             // src/app/(admin)/crm/components/JobsTabs.jsx
+import AppointmentsDashboard from "../crm/components/AppointmentsDashboard";   // src/app/(admin)/crm/components/AppointmentsDashboard.jsx
 
 export default function AppointmentsPage() {
   return (
@@ -19,11 +19,11 @@ export default function AppointmentsPage() {
         <span className="apg-ic d-inline-flex align-items-center justify-content-center flex-shrink-0"><Icon icon="mdi:calendar-clock" width="26" height="26" /></span>
         <div>
           <h4 className="apg-title">Appointments</h4>
-          <small className="text-muted">Booked in the CRM · create the job when the vehicle arrives · refreshes every 30 seconds</small>
+          <small className="text-muted">Booked in the CRM · confirm, reschedule and create the job when the vehicle arrives · refreshes every 30 seconds</small>
         </div>
       </div>
       <JobsTabs />
-      <AppointmentsPanel standalone />
+      <AppointmentsDashboard />
     </>
   );
 }
