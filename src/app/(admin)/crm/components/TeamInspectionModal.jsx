@@ -10,7 +10,7 @@ import { useCompleteTeamInspectionMutation, useGetTeamInspectionQuery, useSaveTe
 // Props: jobId, onHide, onSaved?({ jobId, stageCompleted })
 const letter = (n) => String.fromCharCode(97 + n);
 
-export default function TeamInspectionModal({ jobId, onHide, onSaved }) {
+export default function TeamInspectionModal({ jobId, onHide, onSaved, container }) {   // container (optional): an element to open the window INSIDE (Bays board: only in that bay's column)
   const { data, isLoading, isError, error: loadError } = useGetTeamInspectionQuery(jobId, { skip: !jobId, refetchOnMountOrArgChange: true });
   const [saveDraft, { isLoading: saving }] = useSaveTeamInspectionMutation();
   const [complete, { isLoading: completing }] = useCompleteTeamInspectionMutation();
@@ -164,7 +164,7 @@ export default function TeamInspectionModal({ jobId, onHide, onSaved }) {
   };
 
   return (
-    <Modal show onHide={onHide} size="lg" centered scrollable fullscreen="sm-down" backdrop="static" enforceFocus={false} backdropClassName="ti-blur" dialogClassName="ti-modal">
+    <Modal show onHide={onHide} size="lg" centered scrollable fullscreen="sm-down" backdrop="static" enforceFocus={false} backdropClassName="ti-blur" dialogClassName="ti-modal" container={container || undefined}>
       <style>{`
         @media (min-width: 768px) { .modal-dialog.ti-modal { --bs-modal-width: 760px; } }
         .modal-backdrop.ti-blur { background: rgba(15,15,20,.35); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); }

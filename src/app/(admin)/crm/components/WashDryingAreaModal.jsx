@@ -210,7 +210,7 @@ function FluidRow({ f, opt, value, onChange, disabled, onExtra }) {
               {!disabled && <><Button size="sm" variant="outline-secondary" onClick={clearItem} aria-label="Use the price per litre"><Icon icon="mdi:close" width="16" height="16" /></Button></>}
             </div>
           ) : (
-            !disabled && <Button size="sm" variant="outline-dark" onClick={onExtra}><Icon icon="mdi:cog-outline" width="18" height="18" /> Add the item in Extra Job Scope</Button>
+            !disabled && <div className="dc-hint"><Icon icon="mdi:information-outline" width="15" height="15" /> Item used? Add it with <b>Extra Job Scope</b> at the top.</div>
           )}
           {pickOpen && !disabled && (
             <div className="mt-2">
@@ -315,8 +315,7 @@ function FilterCard({ f, value, onChange, disabled, onExtra }) {
       {value.action === "REPLACE" && (
         <div className="mt-2">
           {value.partId && <div className="dc-picked mb-2"><Icon icon="mdi:check-circle" width="20" height="20" /> <strong className="me-auto">{value.partName}</strong> {money(value.price)}</div>}
-          {!disabled && <Button size="sm" variant="outline-dark" onClick={onExtra}><Icon icon="mdi:cog-outline" width="18" height="18" /> Add the item in Extra Job Scope</Button>}
-          <div className="small text-muted mt-1">The new filter and its price are added in the Extra Job Scope window.</div>
+          {!value.partId && !disabled && <div className="dc-hint"><Icon icon="mdi:information-outline" width="15" height="15" /> Add the new filter with <b>Extra Job Scope</b> at the top.</div>}
         </div>
       )}
     </div>
@@ -551,6 +550,13 @@ function DryingForm({ data, onHide, onSaved }) {
 
         /* ---- Drying Area redesign ---- */
         .dc-steps { position: sticky; top: -18px; z-index: 6; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: -4px -4px 14px; padding: 10px 4px; background: rgba(246,246,247,.92); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); }
+        .dc-extra { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin: 0 0 14px; padding: 12px 14px; border: 1.5px solid #111827; border-radius: 14px; background: #e6ecf5; box-shadow: 0 2px 6px rgba(15,23,42,.08); }
+        .dc-extra .ic { width: 44px; height: 44px; border-radius: 12px; background: #111827; color: #fff; display: grid; place-items: center; flex: none; }
+        .dc-extra .tx { flex: 1 1 220px; min-width: 0; } .dc-extra .tx b { display: block; color: #111827; line-height: 1.2; } .dc-extra .tx small { display: block; color: #475569; line-height: 1.3; margin-top: 2px; }
+        .dc-extra .go { flex: none; min-height: 46px; padding: 0 20px; border-radius: 12px; border: 0; background: #111827; color: #fff; font-weight: 700; display: inline-flex; align-items: center; gap: 8px; }
+        .dc-extra .go:hover { background: #1f2937; }
+        @media (max-width: 575.98px) { .dc-extra .go { width: 100%; justify-content: center; } }
+        .dc-hint { display: flex; align-items: center; gap: 6px; margin-top: 8px; color: #64748b; font-size: .82rem; }
         .dc-step { display: flex; align-items: center; gap: 10px; text-align: left; padding: 8px 10px; border-radius: 12px; border: 1.5px solid #e3e3e6; background: #fff; min-width: 0; }
         .dc-step:hover { border-color: #111; }
         .dc-step .n { width: 28px; height: 28px; border-radius: 50%; background: #e5e7eb; color: #374151; display: inline-flex; align-items: center; justify-content: center; font-weight: 800; font-size: .85rem; flex-shrink: 0; }
@@ -645,6 +651,14 @@ function DryingForm({ data, onHide, onSaved }) {
             </button>
           ))}
         </div>
+
+        {!readOnly && (
+          <div className="dc-extra">
+            <span className="ic"><Icon icon="mdi:playlist-plus" width="24" height="24" /></span>
+            <div className="tx"><b>Parts &amp; fluids used</b><small>Add every oil, fluid or filter used in this job here, once. It goes on the invoice automatically.</small></div>
+            <button type="button" className="go" onClick={() => setExtraOpen(true)}><Icon icon="mdi:plus" width="20" height="20" /> Extra Job Scope</button>
+          </div>
+        )}
 
         {locked && <Alert variant="info" className="py-2">This stage is completed. Only the administrator can change it.</Alert>}
         {!locked && !canRecord && <Alert variant="info" className="py-2">This job has not reached this stage yet.</Alert>}

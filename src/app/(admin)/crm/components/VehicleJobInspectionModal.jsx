@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { createContext, useContext, useEffect, useRef, useState } from "react";
 import { Alert, Badge, Button, Col, Collapse, Form, FormControl, FormSelect, Modal, Row, Spinner, Table } from "react-bootstrap";
 import { Icon } from "@iconify/react";
 import Swal from "sweetalert2";
@@ -335,8 +335,11 @@ function YesNo({ value, onChange, disabled }) {
 }
 
 // One collapsible section: coloured icon, title, a short summary and a done tick. Click the header to open / close.
-function Card({ title, hint, children, right, icon = "mdi:clipboard-text-outline", color: _sectionColor, summary, done, defaultOpen = true, anchor }) {
+const CardCtl = createContext({ n: 0, open: true });   // "Expand all / Collapse all" signal for every section
+function Card({ title, hint, children, right, icon = "mdi:clipboard-text-outline", color: _sectionColor, summary, done, defaultOpen = true, anchor, flush }) {
   const [open, setOpen] = useState(defaultOpen);
+  const ctl = useContext(CardCtl);
+  useEffect(() => { if (ctl.n > 0) setOpen(ctl.open); }, [ctl.n]); // eslint-disable-line react-hooks/exhaustive-deps
   const hasBody = true;
   return (
     <div data-vj={anchor} className="vj-card">
@@ -355,7 +358,7 @@ function Card({ title, hint, children, right, icon = "mdi:clipboard-text-outline
       </div>
       {hasBody && (
         <Collapse in={open}>
-          <div><div className="vj-card-b">{children}</div></div>
+          <div><div className={`vj-card-b ${flush ? "flush" : ""}`}>{children}</div></div>
         </Collapse>
       )}
     </div>
@@ -436,6 +439,7 @@ export default function VehicleJobInspectionModal({ jobId, onHide, onSaved }) {
     .sort((a, b) => (/mechanic/i.test(b.designation || "") - /mechanic/i.test(a.designation || "")) || String(a.name).localeCompare(String(b.name)));
   const [signature, setSignature] = useState(""); // PNG data URL of the drawn signature
   const [showSheet, setShowSheet] = useState(false);   // inspection sheet window
+  const [ctl, setCtl] = useState({ n: 0, open: true });   // Expand all / Collapse all
   const [showMain, setShowMain] = useState(false);
   const [showSub, setShowSub] = useState(false);
   // spare parts are recorded in this window too (departments with a spare parts stage right after the inspection)
@@ -524,8 +528,8 @@ export default function VehicleJobInspectionModal({ jobId, onHide, onSaved }) {
     Swal.fire({ title: "Please check", text: msg, icon: "error", confirmButtonText: "OK, show me", confirmButtonColor: "#111" }).then(() => {
       const el = document.querySelector(`.vj-modal [data-vj="${anchor}"]`);
       if (!el) return;
-      const head = el.querySelector("[aria-expanded]");
-      if (head && head.getAttribute("aria-expanded") === "false") head.click();
+      const outer = el.closest(".vj-card")?.querySelector(":scope > .vj-card-h");
+      if (outer && outer.getAttribute("aria-expanded") === "false") outer.click();
       el.scrollIntoView({ behavior: "smooth", block: "center" });
       el.classList.add("vj-flash");
       setTimeout(() => el.classList.remove("vj-flash"), 2500);
@@ -736,7 +740,7 @@ export default function VehicleJobInspectionModal({ jobId, onHide, onSaved }) {
         .vj-modal .modal-content { border: 0; border-radius: 20px; overflow: hidden; box-shadow: 0 30px 70px -20px rgba(0,0,0,.55); }
         .vj-modal .vj-head { background: linear-gradient(135deg,#0b0b0d 0%,#16161a 55%,#25252c 100%); color: #fff; border: 0; border-bottom: 3px solid var(--acc); padding: 16px 24px; }
         .vj-modal .vj-head-ico { width: 46px; height: 46px; border-radius: 14px; display: inline-flex; align-items: center; justify-content: center; background: rgba(255,255,255,.08); border: 1px solid rgba(255,255,255,.14); }
-        .vj-modal .modal-body { background: var(--bg) !important; padding: 20px 24px; }
+        .vj-modal .modal-body { background: #fff !important; padding: 20px 24px; }
         .vj-modal .form-control, .vj-modal .form-select { border-radius: 12px; border: 1.5px solid #d4d7dd; min-height: 46px; background-color: #fff; }
         .vj-modal textarea.form-control { min-height: 0; }
         .vj-modal .form-control:focus, .vj-modal .form-select:focus { border-color: var(--ink); box-shadow: 0 0 0 4px rgba(17,24,39,.08); }
@@ -763,14 +767,30 @@ export default function VehicleJobInspectionModal({ jobId, onHide, onSaved }) {
         .vj-modal .vj-strip { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; background: #fff; border: 1px solid var(--line); border-radius: 16px; padding: 12px 16px; margin-bottom: 16px; box-shadow: 0 1px 2px rgba(16,24,40,.04), 0 10px 24px -18px rgba(16,24,40,.25); }
         .vj-modal .vj-jobno { display: inline-block; background: var(--ink); color: #fff; border-radius: 8px; padding: 3px 11px; font-weight: 700; font-size: .85rem; letter-spacing: .02em; }
         .vj-modal .vj-plate { display: inline-flex; background: #facc15; color: #111; border: 1.5px solid #111; border-radius: 6px; padding: 1px 9px; font-weight: 800; font-size: .82rem; letter-spacing: .05em; }
-        .vj-modal .vj-card { background: #fff; border: 1px solid var(--line); border-radius: 18px; margin-bottom: 14px; overflow: visible; box-shadow: 0 1px 2px rgba(16,24,40,.04), 0 12px 28px -20px rgba(16,24,40,.28); }
+        .vj-modal .vj-card { background: #e6ecf5; border: 1.5px solid #111827; border-radius: 18px; margin-bottom: 22px; overflow: visible; box-shadow: 0 1px 2px rgba(16,24,40,.04), 0 12px 28px -20px rgba(16,24,40,.28); }
         .vj-modal .vj-card-h { border-radius: 18px; display: flex; flex-wrap: wrap; align-items: center; gap: 14px; padding: 14px 18px; cursor: pointer; }
-        .vj-modal .vj-card-h[aria-expanded="true"] { border-bottom: 1px solid #eef0f3; border-radius: 18px 18px 0 0; }
+        .vj-modal .vj-card-h[aria-expanded="true"] { border-bottom: 1.5px solid #111827; border-radius: 18px 18px 0 0; }
         .vj-modal .vj-ico { width: 40px; height: 40px; border-radius: 12px; display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; color: #fff; background: linear-gradient(145deg,#1f2937,#374151); box-shadow: 0 6px 14px -8px rgba(17,24,39,.7); }
         .vj-modal .vj-card-t { font-weight: 700; font-size: 1.02rem; color: var(--ink); display: flex; align-items: center; gap: 8px; }
         .vj-modal .vj-card-s { font-size: .82rem; color: var(--mut); margin-top: 1px; }
-        .vj-modal .vj-chev { width: 30px; height: 30px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; color: var(--mut); background: #f3f4f6; flex-shrink: 0; }
-        .vj-modal .vj-card-b { padding: 18px; background: #fcfcfd; border-radius: 0 0 18px 18px; }
+        .vj-modal .vj-chev { width: 30px; height: 30px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; color: var(--ink); background: #fff; border: 1px solid #b9c4d6; flex-shrink: 0; }
+        .vj-modal .vj-bar { display: flex; align-items: center; gap: 8px; margin: -4px 0 10px; }
+        .vj-modal .vj-bar-t { font-size: .72rem; font-weight: 800; letter-spacing: .12em; text-transform: uppercase; color: var(--mut); margin-right: auto; }
+        .vj-modal .vj-bar-b { display: inline-flex; align-items: center; gap: 6px; min-height: 38px; padding: 0 12px; border-radius: 10px; border: 1.5px solid #d4d7dd; background: #fff; color: var(--ink); font-weight: 600; font-size: .85rem; }
+        .vj-modal .vj-bar-b:hover { background: var(--ink); color: #fff; border-color: var(--ink); }
+        @media (max-width: 991px) {
+          .vj-modal .modal-body { padding: 12px; }
+          .vj-modal .vj-card { margin-bottom: 16px; border-radius: 14px; }
+          .vj-modal .vj-card-h { padding: 10px 12px; gap: 10px; border-radius: 14px; }
+          .vj-modal .vj-card-h[aria-expanded="true"] { border-radius: 14px 14px 0 0; }
+          .vj-modal .vj-ico { width: 34px; height: 34px; border-radius: 10px; }
+          .vj-modal .vj-card-t { font-size: .96rem; }
+          .vj-modal .vj-card-b { padding: 12px; border-radius: 0 0 14px 14px; }
+          .vj-modal .vj-strip { padding: 10px 12px; margin-bottom: 10px; }
+        }
+        .vj-modal .vj-card-b.flush { padding: 8px 8px 0 !important; background: #fff; }
+        .vj-modal .vj-card-b.flush .table-responsive { overflow-x: auto; }
+        .vj-modal .vj-card-b { padding: 18px; background: #fff; border-radius: 0 0 18px 18px; }
         .vj-modal .dropdown-menu { z-index: 1080; border-radius: 14px; border: 1px solid var(--line); box-shadow: 0 18px 40px -16px rgba(16,24,40,.35); }
         .vj-modal .vj-est { display: flex; flex-wrap: wrap; align-items: stretch; margin-bottom: 14px; border-radius: 18px; overflow: hidden; color: #fff; background: linear-gradient(135deg,#0b0b0d 0%,#16161a 55%,#25252c 100%); box-shadow: 0 18px 36px -22px rgba(0,0,0,.8); border-bottom: 3px solid var(--acc); }
         .vj-modal .vj-est-l { flex: 1 1 320px; padding: 16px 20px; }
@@ -820,7 +840,7 @@ export default function VehicleJobInspectionModal({ jobId, onHide, onSaved }) {
           </Button>
         )}
       </Modal.Header>
-      <Modal.Body style={{ backgroundColor: "#f4f5f7" }}>
+      <Modal.Body style={{ backgroundColor: "#fff" }}>
         {isLoading && <div className="text-center py-5"><Spinner /></div>}
         {isError && (
           <Alert variant="danger" className="d-flex justify-content-between align-items-center">
@@ -829,7 +849,7 @@ export default function VehicleJobInspectionModal({ jobId, onHide, onSaved }) {
           </Alert>
         )}
         {data && (
-          <>
+          <CardCtl.Provider value={ctl}>
             <div className="vj-strip">
               <span className="vj-jobno">{job.jobNo}</span>
               <span className="vj-plate">{job.regNo}</span>
@@ -842,8 +862,14 @@ export default function VehicleJobInspectionModal({ jobId, onHide, onSaved }) {
             </div>
             {readOnly && <Alert variant="secondary" className="py-2">{signed ? "The head mechanic has signed this inspection. It is read-only (only an authorised user can change it)." : "You can only view this inspection now."}</Alert>}
 
+            <div className="vj-bar">
+              <span className="vj-bar-t">Sections</span>
+              <button type="button" className="vj-bar-b" onClick={() => setCtl((c) => ({ n: c.n + 1, open: true }))}><Icon icon="mdi:unfold-more-horizontal" width="18" height="18" /> Expand all</button>
+              <button type="button" className="vj-bar-b" onClick={() => setCtl((c) => ({ n: c.n + 1, open: false }))}><Icon icon="mdi:unfold-less-horizontal" width="18" height="18" /> Collapse all</button>
+            </div>
+
             {/* Main / Sub concern */}
-            <Card title="Customer concerns" icon="mdi:message-alert-outline" color="#d97706" summary={`${data.concerns.main.length + (data.concerns.complaint ? 1 : 0)} main · ${data.concerns.sub.length + (data.concerns.remarks ? 1 : 0)} sub`}>
+            <Card title="Customer concerns" icon="mdi:message-alert-outline" color="#d97706" defaultOpen={false} summary={`${data.concerns.main.length + (data.concerns.complaint ? 1 : 0)} main · ${data.concerns.sub.length + (data.concerns.remarks ? 1 : 0)} sub`}>
               <Concern title="Main Concern" list={data.concerns.main} extra={data.concerns.complaint} open={showMain} setOpen={setShowMain} />
               <Concern title="Sub Concern" list={data.concerns.sub} note={data.concerns.remarks} open={showSub} setOpen={setShowSub} />
             </Card>
@@ -868,7 +894,7 @@ export default function VehicleJobInspectionModal({ jobId, onHide, onSaved }) {
             )}
 
             {/* Diagnosis */}
-            <Card title="Diagnosis" icon="mdi:stethoscope" color="#7c3aed" hint="Scanner report, identified faults and root cause" summary={`${identified.filter((x) => x.trim()).length} identified fault(s) · ${roots.filter((x) => x.trim()).length} root cause(s) · ${data.scannerFiles.length} scanner file(s)`}>
+            <Card title="Diagnosis" icon="mdi:stethoscope" color="#7c3aed" defaultOpen={false} hint="Scanner report, identified faults and root cause" summary={`${identified.filter((x) => x.trim()).length} identified fault(s) · ${roots.filter((x) => x.trim()).length} root cause(s) · ${data.scannerFiles.length} scanner file(s)`}>
               <style>{DG_CSS}</style>
               <div className={`dg-scan ${dragOver ? "drag" : ""}`}
                 onDragOver={(e) => { if (readOnly) return; e.preventDefault(); setDragOver(true); }}
@@ -909,7 +935,7 @@ export default function VehicleJobInspectionModal({ jobId, onHide, onSaved }) {
             </Card>
 
             {/* History / ERP */}
-            <Card title="Vehicle History / ERP Check" icon="mdi:history" color="#0891b2" done={previousRepair !== null || newRepair !== null || warranty !== null} summary={previousRepair === true ? (hist.loaded ? `${hist.total} earlier job(s) for this vehicle` : "Loading earlier jobs...") : previousRepair === false ? "Not related to a previous repair" : "Not answered yet"}>
+            <Card title="Vehicle History / ERP Check" icon="mdi:history" color="#0891b2" defaultOpen={false} done={previousRepair !== null || newRepair !== null || warranty !== null} summary={previousRepair === true ? (hist.loaded ? `${hist.total} earlier job(s) for this vehicle` : "Loading earlier jobs...") : previousRepair === false ? "Not related to a previous repair" : "Not answered yet"}>
               <style>{HX_CSS}</style>
               {previousRepair === true && (
                 <div className="mb-3">
@@ -949,17 +975,19 @@ export default function VehicleJobInspectionModal({ jobId, onHide, onSaved }) {
             </Card>
 
             {/* Spare parts (Spare Part Review & Order is part of this window) */}
-            <div data-vj="spare"><SparePartsSections jobId={jobId} readOnly={readOnly} markupPercent={sparePct} showAdjDetails={showAdjSpare} warrantyOn={wOn}
+            <Card flush anchor="spare" title="Spare parts" icon="mdi:cog-transfer-outline" color="#0891b2" defaultOpen={false} done={!!spData && ((spData.items || []).length + (spData.quotes || []).length > 0 || !!spData.header?.noParts)} summary={!spData ? "Loading..." : spData.header?.noParts ? "No spare parts needed" : `${(spData.items || []).length} part(s) · ${(spData.quotes || []).length} quotation request(s)`}>
+            <SparePartsSections jobId={jobId} readOnly={readOnly} markupPercent={sparePct} showAdjDetails={showAdjSpare} warrantyOn={wOn}
               adjustment={(
                 <PriceAdjust title="Price adjustment · Spare parts" sub={`Added to every spare part and quotation${data?.sparePercentSame ? " · now the same as the repair adjustment" : ""}`}
                   value={data?.sparePercentSame ? "same" : String(sparePct)}
                   options={[{ value: "same", label: `Same as repair (${pct === 0 ? "None" : `+${pct}%`})` }, ...sparePctOptions.map((p) => ({ value: String(p), label: p === 0 ? "None" : `+${p}%` }))]}
                   onChange={(v) => changeSpareMarkup(v)} disabled={readOnly || savingSpareMarkup} busy={savingSpareMarkup} base={spareBase} final={spareGross} pctNow={sparePct}
                   showAdj={showAdjSpare} onShowAdj={setShowAdjSpare} switchId="pa-show-spare" empty={!spData || ((spData.items || []).length + (spData.quotes || []).length) === 0} />
-              )} /></div>
+              )} />
+            </Card>
 
             {/* Repair types */}
-            <Card title="Select type of repair" icon="mdi:wrench-cog-outline" color="#ea580c" defaultOpen done={tickedCount > 0} summary={`${shownGroups.length} type(s) · ${tickedCount} child type(s) ticked`} hint={shownGroups.length ? "The types from the complaint are selected for you. Tick the child types that apply: each one is added to the Repair list with its price." : undefined}>
+            <Card title="Select type of repair" icon="mdi:wrench-cog-outline" color="#ea580c" defaultOpen={false} done={tickedCount > 0} summary={`${shownGroups.length} type(s) · ${tickedCount} child type(s) ticked`} hint={shownGroups.length ? "The types from the complaint are selected for you. Tick the child types that apply: each one is added to the Repair list with its price." : undefined}>
               {shownGroups.length > 0 ? (
                 shownGroups.map((g) => (
                   <div key={g.parent} className="border rounded-3 mb-2 overflow-hidden">
@@ -1173,7 +1201,7 @@ export default function VehicleJobInspectionModal({ jobId, onHide, onSaved }) {
                 : <SignaturePad onChange={setSignature} disabled={readOnly} />}
             </Card>
             {error && <Alert variant="danger" className="py-2 mb-0">{error}</Alert>}
-          </>
+          </CardCtl.Provider>
         )}
       </Modal.Body>
       <Modal.Footer>

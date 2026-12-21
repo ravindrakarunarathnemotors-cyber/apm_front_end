@@ -10,6 +10,7 @@ import Swal from "sweetalert2";
 import { Icon } from "@iconify/react";
 import JobDetailsModal from "../crm/components/JobDetailsModal";
 import VehicleJobCheckModal from "../crm/components/VehicleJobCheckModal";   // Wash: Vehicle Job Inspection (done when the washer presses Start)
+import TeamInspectionModal from "../crm/components/TeamInspectionModal";   // Mechanical: Team Self-Inspection (done when Work finished is pressed)
 import WashTeamInspectionModal from "../crm/components/WashTeamInspectionModal";   // Wash: Team Self-Inspection (done when the washer presses Work finished)
 import InternalInspectionModal from "../crm/components/InternalInspectionModal";   // Internal Inspection - 1 (the stage after Customer Approval)   // src/app/(admin)/crm/components/JobDetailsModal.jsx
 import { useGetMyBayQuery, useMarkRepairDoneMutation, useMarkPartUsedMutation, useRemindStoresMutation, useHoldBayJobMutation, useResumeBayJobMutation, useFinishBayJobMutation, useGetBayStationBaysQuery, useGetBayStationQuery, useStartBayJobMutation } from "../crm/components/bayStationApi";   // src/app/(admin)/crm/components/bayStationApi.js
@@ -24,8 +25,11 @@ const since = (iso, now) => {
 const worked = (c, now) => { const base = new Date(c.startedAt).getTime() + (Number(c.heldSeconds) || 0) * 1000; return new Date(base).toISOString(); };
 // has the stock room given this part? (issued - returned = with the technician now)
 const gotQty = (p) => Math.max(0, (Number(p.issued) || 0) - (Number(p.returned) || 0));
+// spare parts of the job WITHOUT the ones added in the Extra Job Scope window (those are listed in the Extra Job card)
+const mainSpares = (c) => { const ids = new Set((c.extraWork?.parts || []).map((x) => x.id)); return (c.spares || []).filter((p) => !ids.has(p.id)); };
 const issueBadge = (p) => {
   const got = gotQty(p);
+  if (p.byCustomer) return <span className="bs-stock cust"><Icon icon="mdi:account-check-outline" width="13" height="13" /> Customer's part</span>;   // brought by the customer: nothing to issue
   if (got >= p.qty) return <span className="bs-stock in"><Icon icon="mdi:check-circle" width="13" height="13" /> Issued</span>;
   if (got > 0) return <span className="bs-stock part">Issued {got} of {p.qty}</span>;
   if ((Number(p.reserved) || 0) > 0) return <span className="bs-stock res">Reserved · collect from stores</span>;
@@ -77,12 +81,14 @@ export function BayPanel({ bayId, now, soundOn, compact, wait, top }) {
   const [busy, setBusy] = useState(null);
   const panelRef = useRef(null);                            // the bay column (Bays board): the inspection window opens inside it
   const [checkJob, setCheckJob] = useState(null);            // Wash: job whose Vehicle Job Inspection window is open (Start pressed)
+  const [teamInspJob, setTeamInspJob] = useState(null);    // Mechanical: job whose Team Self-Inspection window is open
   const [teamJob, setTeamJob] = useState(null);            // Wash: job whose Team Self-Inspection window is open (Work finished pressed)
   const [inspJob, setInspJob] = useState(null);              // job whose Internal Inspection - 1 window is open (Start pressed)
   const [alerts, setAlerts] = useState([]);                 // "new job for this bay" cards (top right)
   const seen = useRef({ bay: null, ids: new Set() });
   const apprSeen = useRef(new Map());                          // job id -> approved? (to see the moment the customer approves)
-  const partsSeen = useRef({ jobId: null, map: new Map() });   // part id -> quantity with the technician
+  const partsSeen = useRef({ jobId: null, map: new Map() });
+  const extraSeen = useRef({ jobId: null, ids: new Set() });   // the extra work (approved in the Extra Job Scope window) the screen already knows   // part id -> quantity with the technician
   const { data, isLoading, isError, refetch } = useGetBayStationQuery(bayId, { skip: !bayId, pollingInterval: 5000, refetchOnFocus: true, refetchOnReconnect: true });
   const [startJob] = useStartBayJobMutation();
   const [finishJob] = useFinishBayJobMutation();
@@ -161,6 +167,13 @@ export function BayPanel({ bayId, now, soundOn, compact, wait, top }) {
       const w = await swal({ title: `${undone} repair job${undone === 1 ? " is" : "s are"} not marked done`, text: "Do you still want to finish the work in this bay?", icon: "warning", showCancelButton: true, confirmButtonText: "Yes, continue", cancelButtonText: "No, go back", confirmButtonColor: "#111" });
       if (!w.isConfirmed) return;
     }
+    if (c.needsTeamInsp) {   // Mechanical: Team Self-Inspection first; the work is finished when it is completed
+      const ti = await swal({ title: "Team Self-Inspection", html: `<b>${c.regNo}</b> · ${c.customerName}<br/>Complete the Team Self-Inspection to finish the work.`, icon: "info", showCancelButton: true, confirmButtonText: "Open Team Self-Inspection", confirmButtonColor: "#111" });
+      if (!ti.isConfirmed) return;
+      panelRef.current?.scrollTo?.({ top: 0 });
+      setTeamInspJob(c);
+      return;
+    }
     if (c.needsTeamCheck) {   // Wash: Team Self-Inspection first; the work is finished when it is completed (see onSaved below)
       const ti = await swal({ title: "Team Self-Inspection", html: `<b>${c.regNo}</b> · ${c.customerName}<br/>Complete the Team Self-Inspection to finish the work.`, icon: "info", showCancelButton: true, confirmButtonText: "Open Team Self-Inspection", confirmButtonColor: "#111" });
       if (!ti.isConfirmed) return;
@@ -208,6 +221,19 @@ export function BayPanel({ bayId, now, soundOn, compact, wait, top }) {
       if (soundOn) chime();
     }
   }, [data]); // eslint-disable-line react-hooks/exhaustive-deps
+  // the customer approved extra work (Extra Job Scope) for the working job -> toast + sound; the card below lists it
+  useEffect(() => {
+    const c0 = data?.current; const es = extraSeen.current;
+    if (!c0) { es.jobId = null; es.ids = new Set(); return; }
+    const ids = [...(c0.extraWork?.repairs || []).map((x) => `r${x.id}`), ...(c0.extraWork?.parts || []).map((x) => `p${x.id}`)];
+    if (es.jobId !== c0.jobId) { es.jobId = c0.jobId; es.ids = new Set(ids); return; }   // first look at this job: no alert
+    const fresh = [...(c0.extraWork?.repairs || []).filter((x) => !es.ids.has(`r${x.id}`)).map((x) => x.description), ...(c0.extraWork?.parts || []).filter((x) => !es.ids.has(`p${x.id}`)).map((x) => `${x.name} x ${x.qty}`)];
+    es.ids = new Set(ids);
+    if (fresh.length) {
+      setAlerts((a) => [{ key: `x${c0.jobId}-${Date.now()}`, type: "extra", jobId: c0.jobId, regNo: c0.regNo, jobNo: c0.jobNo, names: fresh.join(", ") }, ...a].slice(0, 5));
+      if (soundOn) chime();
+    }
+  }, [data]); // eslint-disable-line react-hooks/exhaustive-deps
   const dismiss = (key) => setAlerts((a) => a.filter((x) => x.key !== key));
   const c = data?.current, queue = data?.queue || [], held = data?.held || [], today = data?.today || {};
   const vehicleSub = c ? [c.colour, c.year, c.mileage != null && c.mileage !== "" ? `${Number(c.mileage).toLocaleString("en-US")} km` : null].filter(Boolean).join(" · ") : "";
@@ -217,13 +243,13 @@ export function BayPanel({ bayId, now, soundOn, compact, wait, top }) {
       {top(data)}
 
       <div className="bs-toasts" aria-live="polite">
-        {alerts.filter((a) => a.type === "parts" ? data?.current?.jobId === a.jobId : (data?.queue || []).some((q) => q.jobId === a.jobId)).map((a) => (
+        {alerts.filter((a) => a.type === "parts" || a.type === "extra" ? data?.current?.jobId === a.jobId : (data?.queue || []).some((q) => q.jobId === a.jobId)).map((a) => (
           <div key={a.key} className={`bs-toast ${a.type === "approved" ? "appr" : ""}`}>
-            <span className="bs-toast-ic"><Icon icon={a.type === "parts" ? "mdi:package-variant-closed-check" : a.type === "approved" ? "mdi:check-decagram-outline" : "mdi:bell-ring-outline"} width="22" height="22" /></span>
+            <span className="bs-toast-ic"><Icon icon={a.type === "parts" ? "mdi:package-variant-closed-check" : a.type === "extra" ? "mdi:playlist-plus" : a.type === "approved" ? "mdi:check-decagram-outline" : "mdi:bell-ring-outline"} width="22" height="22" /></span>
             <div className="bs-toast-b">
-              <div className="bs-toast-t">{a.type === "parts" ? "Spare parts issued" : a.type === "approved" ? "Approved · ready to start" : "New job for this bay"}</div>
+              <div className="bs-toast-t">{a.type === "parts" ? "Spare parts issued" : a.type === "extra" ? "Extra work approved" : a.type === "approved" ? "Approved · ready to start" : "New job for this bay"}</div>
               <div><span className="bs-qplate">{a.regNo}</span> <b>{a.jobNo}</b></div>
-              {a.type === "parts"
+              {a.type === "parts" || a.type === "extra"
                 ? <div className="bs-toast-s">{a.names}</div>
                 : <><div className="bs-toast-s">{a.customerName}{a.teamName ? ` · ${a.teamName}` : ""}</div>{a.matter ? <div className="bs-toast-m">{a.matter}</div> : null}</>}
             </div>
@@ -339,16 +365,16 @@ export function BayPanel({ bayId, now, soundOn, compact, wait, top }) {
                     )}
                   </div>
                   <div>
-                    <div className="bs-k d-flex align-items-center">Spare parts to use ({(c.spares || []).length})
-                      {(c.spares || []).some((p) => Math.max(0, (Number(p.issued) || 0) - (Number(p.returned) || 0)) < p.qty) && (
+                    <div className="bs-k d-flex align-items-center">Spare parts to use ({mainSpares(c).length})
+                      {(c.spares || []).some((p) => !p.byCustomer && Math.max(0, (Number(p.issued) || 0) - (Number(p.returned) || 0)) < p.qty) && (
                         <button type="button" className="bs-remind ms-auto" disabled={busy === `r${c.jobId}`} onClick={() => remindStores(c)} title="Send a push notification to the stores">
                           {busy === `r${c.jobId}` ? <Spinner size="sm" /> : <Icon icon="mdi:bell-ring-outline" width="15" height="15" />} Remind stores{c.reminderAt ? ` · sent ${clock(new Date(c.reminderAt))}` : ""}
                         </button>
                       )}
                     </div>
-                    {(c.spares || []).length === 0 ? <div className="bs-none">No spare parts on this job</div> : (
+                    {mainSpares(c).length === 0 ? <div className="bs-none">{(c.extraWork?.parts || []).length ? "No other spare parts (see Extra Job)" : "No spare parts on this job"}</div> : (
                       <ul className="bs-list">
-                        {c.spares.map((p, i) => (
+                        {mainSpares(c).map((p, i) => (
                           <li key={p.id ?? i} className="bs-part">
                             <div className="bs-part-top">
                               <Icon icon="mdi:cog-outline" width="20" height="20" /><span className="bs-li-t">{p.name || "Spare part"}{[p.brand, p.quality].filter(Boolean).length ? <small>{[p.brand, p.quality].filter(Boolean).join(" · ")}</small> : null}{p.note ? <small>{p.note}</small> : null}</span>
@@ -378,6 +404,39 @@ export function BayPanel({ bayId, now, soundOn, compact, wait, top }) {
                   </div>
                   </div>
                   )}
+                {((c.extraWork?.repairs || []).length > 0 || (c.extraWork?.parts || []).length > 0) && (
+                  <div className="bs-wide bs-xw">
+                    <div className="bs-k"><span className="bs-xw-chip"><Icon icon="mdi:playlist-plus" width="16" height="16" /> EXTRA JOB</span> {(c.extraWork.repairs || []).length + (c.extraWork.parts || []).length} item{(c.extraWork.repairs || []).length + (c.extraWork.parts || []).length === 1 ? "" : "s"}{c.isWash ? " · approved by the customer" : ""}</div>
+                    <ul className="bs-list">
+                      {(c.extraWork.repairs || []).map((r) => (
+                        <li key={`r${r.id}`}><Icon icon="mdi:wrench-outline" width="20" height="20" /><span className="bs-li-t">{r.description}</span>{r.qty > 1 ? <span className="bs-qty">× {r.qty}</span> : null}</li>
+                      ))}
+                      {(c.extraWork.parts || []).map((p) => (
+                        <li key={`p${p.id}`} className="bs-part"><div className="bs-part-top"><Icon icon="mdi:cog-outline" width="20" height="20" /><span className="bs-li-t">{p.name}{[p.brand, p.quality].filter(Boolean).length ? <small>{[p.brand, p.quality].filter(Boolean).join(" · ")}</small> : null}</span>{issueBadge(p)}<span className="bs-qty">× {p.qty}</span></div>
+                          {gotQty(p) > 0 && (c.spares || []).some((x) => x.id === p.id) && (() => {
+                            const used = (c.spares || []).find((x) => x.id === p.id)?.used;   // Wash: the spare part list is hidden, so Used / Not used is marked here
+                            return (
+                              <div className="bs-use">
+                                {used == null ? (
+                                  <>
+                                    <span className="bs-use-q">Did you use it?</span>
+                                    <button type="button" className="bs-use-b yes" disabled={busy === `pt${p.id}`} onClick={() => setUsed(c, p, true)}><Icon icon="mdi:check" width="16" height="16" /> Used</button>
+                                    <button type="button" className="bs-use-b no" disabled={busy === `pt${p.id}`} onClick={() => setUsed(c, p, false)}><Icon icon="mdi:close" width="16" height="16" /> Not used</button>
+                                  </>
+                                ) : (
+                                  <>
+                                    <span className={`bs-use-r ${used ? "yes" : "no"}`}><Icon icon={used ? "mdi:check-circle" : "mdi:undo-variant"} width="16" height="16" /> {used ? "Used" : "Not used · return to stores"}</span>
+                                    <button type="button" className="bs-use-chg" disabled={busy === `pt${p.id}`} onClick={() => setUsed(c, p, null)}>Change</button>
+                                  </>
+                                )}
+                              </div>
+                            );
+                          })()}
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
                 </div>
                 <div className="bs-actions mt-auto">
                   <button type="button" className="bs-btn" onClick={() => setDetailId(c.jobId)}><Icon icon="mdi:file-document-outline" width="22" height="22" /> Full job details</button>
@@ -440,6 +499,10 @@ export function BayPanel({ bayId, now, soundOn, compact, wait, top }) {
       {checkJob && (
         <VehicleJobCheckModal key={`vc${checkJob.jobId}`} jobId={checkJob.jobId} container={compact ? panelRef.current : undefined} onHide={() => setCheckJob(null)}
           onSaved={({ stageCompleted }) => { const q = checkJob; setCheckJob(null); if (stageCompleted) doStart(q); }} />
+      )}
+      {teamInspJob && (
+        <TeamInspectionModal key={`ti${teamInspJob.jobId}`} jobId={teamInspJob.jobId} container={compact ? panelRef.current : undefined} onHide={() => setTeamInspJob(null)}
+          onSaved={({ stageCompleted }) => { const c = teamInspJob; setTeamInspJob(null); if (stageCompleted) doFinish(c); }} />
       )}
       {teamJob && (
         <WashTeamInspectionModal key={`tc${teamJob.jobId}`} jobId={teamJob.jobId} container={compact ? panelRef.current : undefined} onHide={() => setTeamJob(null)}
@@ -531,6 +594,11 @@ export const CSS = `
   .bs-use-r { display: inline-flex; align-items: center; gap: 5px; font-weight: 700; font-size: .9rem; border-radius: 999px; padding: 2px 12px; } .bs-use-r.yes { background: #dcfce7; color: #166534; } .bs-use-r.no { background: #fef3c7; color: #92400e; }
   .bs-use-chg { margin-left: auto; border: 0; background: none; color: #6b7280; text-decoration: underline; font-size: .82rem; font-weight: 600; }
   .bs-stock { border-radius: 999px; padding: 1px 10px; font-size: .78rem; font-weight: 700; flex: none; } .bs-stock.in { background: #dcfce7; color: #166534; } .bs-stock.part { background: #fef3c7; color: #92400e; } .bs-stock.res { background: #dbeafe; color: #1e40af; } .bs-stock.none { background: #f3f4f6; color: #4b5563; } .bs-stock.in svg { vertical-align: -2px; } .bs-stock.out { background: #fee2e2; color: #991b1b; }
+  .bs-stock.cust { background: #eff6ff; color: #1d4ed8; border-color: #bfdbfe; }
+  /* Extra Job (Extra Job Scope window): a soft amber panel, so it stands out from the normal repair list and spare parts */
+  .bs-xw { margin-top: 10px; background: #fffbeb; border: 2px solid #f59e0b; border-radius: 14px; padding: 10px 12px 12px; box-shadow: 0 0 0 4px rgba(245,158,11,.12); }
+  .bs-xw .bs-list { border-color: #fcd34d; background: #fff; } .bs-xw .bs-k { color: #92400e; display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin-bottom: 6px; text-transform: none; letter-spacing: 0; font-weight: 600; font-size: .82rem; }
+  .bs-xw-chip { display: inline-flex; align-items: center; gap: 4px; background: #f59e0b; color: #1f1300; border-radius: 999px; padding: 2px 10px; font-weight: 800; font-size: .74rem; letter-spacing: .06em; }
   .bs-none { color: #9ca3af; font-size: 1rem; border: 1px dashed #d1d5db; border-radius: 12px; padding: 10px 14px; }
   .bs-seg { display: flex; gap: 4px; } .bs-seg span { flex: 1; height: 10px; border-radius: 99px; background: #e5e7eb; } .bs-seg span.on { background: #111827; } .bs-seg span.cur { background: #f59e0b; }
   .bs-actions { display: flex; gap: 12px; padding: 16px 24px; border-top: 1px solid #f0f1f3; background: #fafafa; border-radius: 0 0 16px 16px; }
@@ -604,6 +672,7 @@ export const CSS = `
   .bs-panel > .modal, .bs-panel > .modal-backdrop { position: absolute !important; }
   .bs-panel > .modal .modal-dialog { width: 100% !important; max-width: none !important; height: 100%; margin: 0 !important; }
   .bs-panel > .modal .modal-dialog.cm-modal { --bs-modal-width: 100%; }
+  .bs-panel > .modal .modal-dialog.ti-modal { --bs-modal-width: 100%; }
   .bs-panel > .modal .modal-content { height: 100%; border-radius: 0 !important; }
   .bs-panel .bs-toasts { position: sticky; top: 112px; height: 0; overflow: visible; width: auto; margin: 0 8px; z-index: 6; }
   @media (max-width: 1000px) { .bs-boardgrid { grid-template-columns: 1fr; overflow: visible; } .bs-panel { overflow: visible; } .bs-rib { position: static; } }

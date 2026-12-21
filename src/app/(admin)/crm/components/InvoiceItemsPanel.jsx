@@ -6,7 +6,7 @@ import { Spinner } from "react-bootstrap";
 import { Icon } from "@iconify/react";
 import Swal from "sweetalert2";
 import { useAddInvoiceLineMutation, useGetInvoiceQuery, useSearchReturnPartsQuery, useSearchReturnServicesQuery } from "./invoiceApi";
-import { useAddInvoiceQuoteMutation, useCancelInvoiceQuoteMutation, useNotifyInventoryMutation, useRemoveInvoiceItemMutation, useSetInvoiceAdjustMutation, useSetInvoiceLineAdjustMutation, useSetInvoiceLineQtyMutation } from "./invoiceEditApi";
+import { useAddInvoiceQuoteMutation, useApproveInvoicePendingMutation, useCancelInvoiceQuoteMutation, useRejectInvoicePendingMutation, useNotifyInventoryMutation, useRemoveInvoiceItemMutation, useSetInvoiceAdjustMutation, useSetInvoiceLineAdjustMutation, useSetInvoiceLineQtyMutation } from "./invoiceEditApi";
 
 // The items that are on the invoice of the job (repairs, inventory items): see them, change the quantity, add new ones.
 // Used by the Extra Job Scope window. Saved as src/app/(admin)/crm/components/InvoiceItemsPanel.jsx
@@ -69,6 +69,7 @@ const CSS = `
 .iip-btn-s { height: 38px; padding: 0 14px; white-space: nowrap; flex: none; }
 @media (max-width: 575px) { .iip-pend { flex-wrap: wrap; } .iip-btn-s { width: 100%; justify-content: center; } }
 .iip-q { display: flex; align-items: center; gap: 12px; padding: 12px 20px; border-top: 1px solid #eef2f7; } .iip-q-t { flex: 1; min-width: 0; display: flex; flex-direction: column; } .iip-q-t b { overflow-wrap: anywhere; } .iip-q-t small { color: #64748b; }
+.iip-ap { flex-wrap: wrap; } .iip-ap-ok { height: 40px; padding: 0 14px; border: 0; border-radius: 10px; background: #0f172a; color: #fff; font-weight: 600; display: inline-flex; align-items: center; gap: 6px; } .iip-ap-ok:hover { background: #1e293b; } .iip-ap-note { padding: 10px 20px; border-top: 1px solid #eef2f7; color: #92400e; background: #fffbeb; font-size: .84rem; }
 .iip-ph-b { width: 100%; height: 44px; border: 1px dashed #94a3b8; border-radius: 10px; background: #fff; color: #334155; font-weight: 600; font-size: .86rem; display: inline-flex; align-items: center; justify-content: center; gap: 6px; } .iip-ph-b:hover { background: #f1f5f9; }
 .iip-ph { position: relative; display: inline-block; } .iip-ph-i { width: 44px; height: 44px; border: 1px solid #cbd5e1; border-radius: 10px; padding: 0; overflow: hidden; background: #f1f5f9; } .iip-ph-i img { width: 100%; height: 100%; object-fit: cover; }
 .iip-ph-x { position: absolute; top: -6px; right: -6px; width: 20px; height: 20px; border-radius: 50%; border: 0; background: #0f172a; color: #fff; display: grid; place-items: center; padding: 0; }
@@ -204,6 +205,8 @@ export default function InvoiceItemsPanel({ jobId, onPendingChange, refreshKey, 
   const [notified, setNotified] = useState(false);
   const [addQuote, { isLoading: addingQ }] = useAddInvoiceQuoteMutation();
   const [cancelQuote] = useCancelInvoiceQuoteMutation();
+  const [approveItem] = useApproveInvoicePendingMutation();
+  const [rejectItem] = useRejectInvoicePendingMutation();
   const [photo, setPhoto] = useState("");   // third party item: the photo url
   const [photoBusy, setPhotoBusy] = useState(false);
   const fileRef = useRef(null);
@@ -238,7 +241,7 @@ export default function InvoiceItemsPanel({ jobId, onPendingChange, refreshKey, 
     if (busy.current) return false;
     busy.current = true;
     Swal.fire({ title: waitTitle, allowOutsideClick: false, allowEscapeKey: false, showConfirmButton: false, didOpen: () => Swal.showLoading() });
-    try { await fn(); await refetch(); Swal.fire({ icon: "success", title: okTitle, timer: 1500, timerProgressBar: true, showConfirmButton: false }); return true; }
+    try { await fn(); await refetch(); Swal.fire({ icon: "success", title: typeof okTitle === "function" ? okTitle() : okTitle, timer: 1500, timerProgressBar: true, showConfirmButton: false }); return true; }
     catch (ex) { refetch(); fail(ex, errText); return false; }
     finally { busy.current = false; }
   };
@@ -264,6 +267,17 @@ export default function InvoiceItemsPanel({ jobId, onPendingChange, refreshKey, 
     } catch (ex) { fail(ex, "Upload failed"); } finally { setPhotoBusy(false); }
   };
   const quotes = data.quotesPending || [];
+  const waitingItems = data.awaitingApproval || [];
+  const approvePending = async (x) => {
+    const c = await Swal.fire({ title: "Customer approved?", html: `${String(x.name).replace(/[<>&]/g, "")} x ${x.qty}<br/><small>${x.kind === "PART" ? "Inventory is asked for this item, the Bay team is told" : "The Bay team is told"} and it is added to the invoice (${money(x.amount)}).</small>`, icon: "question", showCancelButton: true, confirmButtonText: "Yes, customer approved", cancelButtonText: "Not yet", confirmButtonColor: "#0f172a" });
+    if (!c.isConfirmed) return;
+    await act(x.kind === "PART" ? "Ordering from Inventory..." : "Approving the item...", () => approveItem({ jobId, pid: x.id }).unwrap(), x.kind === "PART" ? "Item ordered from Inventory" : "Item approved", "Could not approve the item.");
+  };
+  const rejectPending = async (x) => {
+    const c = await Swal.fire({ title: "Customer did not approve?", text: `${x.name} x ${x.qty} is taken off the list.`, icon: "warning", showCancelButton: true, confirmButtonText: "Remove the item", cancelButtonText: "Keep", confirmButtonColor: "#0f172a" });
+    if (!c.isConfirmed) return;
+    await act("Removing the item...", () => rejectItem({ jobId, pid: x.id }).unwrap(), "Item removed", "Could not remove the item.");
+  };
   const dropQuote = async (q) => {
     const c = await Swal.fire({ title: "Cancel this request?", text: q.description, icon: "warning", showCancelButton: true, confirmButtonText: "Cancel request", cancelButtonText: "Keep", confirmButtonColor: "#0f172a" });
     if (!c.isConfirmed) return;
@@ -280,7 +294,8 @@ export default function InvoiceItemsPanel({ jobId, onPendingChange, refreshKey, 
       if (ok) { setText(""); setPhoto(""); setQty("1"); }
       return;
     }
-    const ok = await act(mode === "ITEM" ? "Ordering from Inventory..." : "Adding the item...", () => addLine({ jobId, description: desc, qty: Number(qty), unitPrice: Number(price), partId: picked?.partId || undefined, kind: mode === "ITEM" ? undefined : mode === "REPAIR" ? "LABOUR" : "OTHER", extraWork: true }).unwrap(), mode === "ITEM" ? "Item ordered from Inventory" : "Item added", "Could not add the item.");
+    let waiting = false;   // the department needs the customer's approval first: the item is only listed, Inventory is asked after "Customer approved"
+    const ok = await act(mode === "ITEM" ? "Adding the item..." : "Adding the item...", async () => { const r = await addLine({ jobId, description: desc, qty: Number(qty), unitPrice: Number(price), partId: picked?.partId || undefined, kind: mode === "ITEM" ? undefined : mode === "REPAIR" ? "LABOUR" : "OTHER", extraWork: true }).unwrap(); waiting = Boolean(r?.pendingApproval); }, () => (waiting ? "Waiting for the customer's approval" : mode === "ITEM" ? "Item ordered from Inventory" : "Item added"), "Could not add the item.");
     if (ok) { setPicked(null); setText(""); setPrice(""); setQty("1"); }
   };
   const sendNotice = async () => {
@@ -341,6 +356,7 @@ export default function InvoiceItemsPanel({ jobId, onPendingChange, refreshKey, 
       {l.source === "EXTRA" && <em className="iip-tag dark">Extra scope</em>}
       {srcTagText(l) && <em className="iip-tag" title="Added by this department"><Icon icon="mdi:office-building-outline" width="12" height="12" /> {srcTagText(l)}</em>}
       {l.source === "MANUAL" && <em className="iip-tag">Added</em>}
+      {l.kind === "WARRANTY" && <em className="iip-tag ok"><Icon icon="mdi:shield-check-outline" width="12" height="12" /> Warranty</em>}
       {l.stock && (l.stock.issued <= 0 ? <em className="iip-tag warn"><Icon icon="mdi:clock-outline" width="12" height="12" /> Not issued from inventory</em>
         : l.stock.issued < l.stock.qty ? <em className="iip-tag warn"><Icon icon="mdi:progress-clock" width="12" height="12" /> Issued {l.stock.issued} of {l.stock.qty}</em>
         : <em className="iip-tag ok"><Icon icon="mdi:check" width="12" height="12" /> Issued</em>)}
@@ -447,6 +463,19 @@ export default function InvoiceItemsPanel({ jobId, onPendingChange, refreshKey, 
         )}
       </section>
 
+      {waitingItems.length > 0 && (
+        <section className="iip-card">
+          <div className="iip-card-h"><span>Awaiting customer approval<small>{waitingItems.length} item{waitingItems.length === 1 ? "" : "s"}</small></span><span className="iip-state"><Icon icon="mdi:account-clock-outline" width="14" height="14" /> Not on the invoice / Bay board yet</span></div>
+          {waitingItems.map((x) => (
+            <div className="iip-q iip-ap" key={x.id}>
+              <div className="iip-q-t"><b>{x.name}{x.brand ? ` (${x.brand})` : ""}</b><small>Qty {x.qty} &middot; {money(x.amount)}{x.byName ? ` \u00b7 added by ${x.byName}` : ""}</small></div>
+              {open && <button type="button" className="iip-ap-ok" onClick={() => approvePending(x)}><Icon icon="mdi:check-bold" width="16" height="16" /> Customer approved</button>}
+              {open && <button type="button" className="iip-ico" title="Customer did not approve" aria-label="Customer did not approve" onClick={() => rejectPending(x)}><Icon icon="mdi:close" width="18" height="18" /></button>}
+            </div>
+          ))}
+          <div className="iip-ap-note">These items are not on the invoice, Inventory has not been asked and the Bay board does not show them yet. Press "Customer approved" when the customer agrees.</div>
+        </section>
+      )}
       {quotes.length > 0 && (
         <section className="iip-card">
           <div className="iip-card-h"><span>Waiting for a price<small>{quotes.length} third party item{quotes.length === 1 ? "" : "s"}</small></span><span className="iip-state"><Icon icon="mdi:clock-outline" width="14" height="14" /> Inventory is getting the price</span></div>

@@ -296,6 +296,98 @@ function StageCell({ job, bay }) {
   );
 }
 
+/* ----------------------------- job cards ----------------------------- */
+const MoreBtn = ({ open, onClick, cls = "" }) => (
+  <button type="button" className={`dd-more-btn ${cls}`} aria-expanded={open} aria-label={open ? "Hide the details" : "Show the details"} onClick={onClick}>
+    <Icon icon={open ? "mdi:chevron-up" : "mdi:chevron-down"} width="24" height="24" />
+  </button>
+);
+
+// Tablet / desktop card. On a tablet (below 1200px) it shows the basics + the action buttons; the arrow opens the rest.
+function DeptJobCard({ j, bay, rep, onSheet, onInvoice, actions }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className={`dd-jc ${open ? "dd-open" : ""} ${cardClass(j)}`}>
+      <div>
+        <div className="dd-id">
+          <span className="dd-jobno">{j.jobNo}</span>
+          <span className="dd-when" title={j.updatedAt ? `Last updated ${since(j.updatedAt)} ago` : ""}>{j.createdAt ? new Date(j.createdAt).toLocaleDateString("en-GB", { day: "2-digit", month: "short" }) : "-"}{j.updatedAt ? ` · upd ${since(j.updatedAt)} ago` : ""}</span>
+        </div>
+        <div className="dd-cust">
+          <span className="dd-avatar">{initialOf(j.customerName)}</span>
+          <div className="dd-cust-t">
+            <div className="dd-cust-n">{j.customerName}</div>
+            {j.regNo ? <span className="dd-plate">{j.regNo}</span> : <small className="text-muted">-</small>}
+          </div>
+          <ContactButtons job={j} size={32} />
+        </div>
+        {j.customerMatter && <div className="dd-matter small text-muted fst-italic text-truncate mt-1" title={j.customerMatter}>“{j.customerMatter}”</div>}
+        <TransferTag job={j} />
+      </div>
+      <div className="dd-c2"><span className="dd-lbl">Stage</span><StageCell job={j} bay={bay} /></div>
+      <div className="dd-c3">
+        <span className="dd-lbl">Appointment &amp; team</span>
+        <div className="dd-people">
+          <AppointmentCell job={j} />
+          <div className="dd-ln"><Icon icon="mdi:account-tie-outline" width="15" height="15" /><span className="text-break">{j.consultantName || "-"}{j.consultantMobile ? <span className="text-muted"> · {j.consultantMobile}</span> : null}</span></div>
+          {(j.teamName || j.bayName) && <div className="dd-ln sub"><Icon icon="mdi:account-group-outline" width="15" height="15" /><span className="text-break">{[j.teamName, j.bayName].filter(Boolean).join(" · ")}</span></div>}
+        </div>
+      </div>
+      <div className="dd-c4"><span className="dd-lbl">Reports</span><ReportsBox><JobReportsCell rep={rep} onSheet={(id) => onSheet(id || j.id)} onInvoice={(id) => onInvoice(id || j.id)} /></ReportsBox></div>
+      <div className="dd-act">{actions}</div>
+      <MoreBtn open={open} onClick={() => setOpen(!open)} cls="dd-jc-more" />
+    </div>
+  );
+}
+
+// Phone card: only the basics and the action buttons; the rest opens with the arrow (so a card is not tall)
+function DeptMobileCard({ j, bay, rep, onSheet, onInvoice, actions }) {
+  const [open, setOpen] = useState(false);
+  const done = j.status === "COMPLETED", cancelled = j.status === "CANCELLED";
+  const ui = getDepartmentUi(j.departmentName);
+  const color = done ? "#16a34a" : cancelled ? "#64748b" : ui.color;
+  const stageName = done ? "Completed" : cancelled ? "Cancelled" : (j.stageName ?? "-");
+  const hasReports = !!rep && (rep.sheet || rep.estimateBefore || rep.estimateApproved || rep.clientPartsToken || rep.invoice || rep.scanner?.length > 0);
+  return (
+    <div className={`dd-m-card p-2 ${cardClass(j)}`}>
+      <div className="d-flex align-items-center gap-2">
+        <div className="d-flex align-items-center gap-2 flex-wrap flex-grow-1" style={{ minWidth: 0 }}>
+          <span className="dd-jobno">{j.jobNo}</span>
+          <TransferTag job={j} />
+          {j.regNo && <span className="dd-plate">{j.regNo}</span>}
+        </div>
+        <MoreBtn open={open} onClick={() => setOpen(!open)} />
+      </div>
+      <div className="d-flex align-items-center justify-content-between gap-2 mt-2">
+        <div className="fw-bold text-truncate" style={{ color: "#0f172a", minWidth: 0 }}>{j.customerName}</div>
+        <ContactButtons job={j} size={40} />
+      </div>
+      <div className="mt-1 d-flex align-items-center gap-2" style={{ minWidth: 0 }}>
+        <span className="d-inline-flex align-items-center gap-1 rounded-pill px-2 py-1 small fw-semibold text-truncate" style={{ color, background: tintOf(color, 11), border: `1px solid ${tintOf(color, 28)}`, maxWidth: "100%" }}>
+          <Icon icon={ui.icon} width="14" height="14" className="flex-shrink-0" /> <span className="text-truncate">{stageName}</span>
+        </span>
+        {!done && !cancelled && <span className="flex-shrink-0"><StageTime job={j} /></span>}
+      </div>
+      <div className="mt-2">{actions}</div>
+      {open && (
+        <div className="mt-2 pt-2 border-top d-flex flex-column gap-2">
+          <small className="text-muted">{fmtDate(j.createdAt)}{j.updatedAt ? ` · upd. ${since(j.updatedAt)} ago` : ""}</small>
+          {j.appointmentDate && <AppointmentCell job={j} />}
+          {(j.consultantName || j.teamName || j.bayName) && (
+            <div className="small lh-sm">
+              {j.consultantName && <div className="d-flex align-items-start gap-1"><Icon icon="mdi:account-tie-outline" width="15" height="15" className="text-muted mt-1 flex-shrink-0" /><span className="text-break">{j.consultantName}</span></div>}
+              {(j.teamName || j.bayName) && <div className="d-flex align-items-start gap-1 mt-1 text-muted"><Icon icon="mdi:account-group-outline" width="15" height="15" className="mt-1 flex-shrink-0" /><span className="text-break">{[j.teamName, j.bayName].filter(Boolean).join(" · ")}</span></div>}
+            </div>
+          )}
+          {j.customerMatter && <div className="small fst-italic">“{j.customerMatter}”</div>}
+          <StageCell job={j} bay={bay} />
+          {hasReports && <div><div className="small fw-semibold text-muted text-uppercase mb-1" style={{ fontSize: ".66rem", letterSpacing: ".06em" }}>Reports</div><JobReportsCell rep={rep} onSheet={(id) => onSheet(id || j.id)} onInvoice={(id) => onInvoice(id || j.id)} /></div>}
+        </div>
+      )}
+    </div>
+  );
+}
+
 /* ----------------------------- dashboard ----------------------------- */
 // One dashboard for every department. `department` must match department.name in the database
 // (e.g. "Mechanical", "Wash", "Detailing", "Accident Repair", "Tyre Center").
@@ -514,7 +606,8 @@ export default function DepartmentDashboard({ department }) {
     const teamStage = tcDept?.teamCheckStageNo ?? 9;
     if (tcDept?.hasTeamCheck && job.stageNo >= teamStage && live) {
       const open = job.stageNo === teamStage;
-      list.push({ key: "teamcheck", label: open ? "Team Inspection" : "Team Check", icon: "mdi:account-group-outline", current: open, run: () => setWashTeamJobId(job.id) });
+      // the open Team Self-Inspection is done on the Bay board (when the bay presses "Work finished"), so no button here; a finished one can still be viewed
+      if (!open) list.push({ key: "teamcheck", label: "Team Check", icon: "mdi:account-group-outline", current: false, run: () => setWashTeamJobId(job.id) });
     }
     // Wash: Drying Area (the stage right after the team self-inspection)
     const dryStage = dcDept?.dryingCheckStageNo ?? 10;
@@ -552,7 +645,8 @@ export default function DepartmentDashboard({ department }) {
     // Team Self-Inspection (after Job Activation)
     if (evDept?.hasTeamInspection && evDept.teamInspectionStageNo && job.stageNo >= evDept.teamInspectionStageNo && live) {
       const open = job.stageNo === evDept.teamInspectionStageNo;
-      list.push({ key: "teaminsp", label: open ? "Team Self-Inspection" : "Self-Inspection", icon: "mdi:clipboard-check-multiple-outline", current: open, run: () => setTeamInspJobId(job.id) });
+      // the open Team Self-Inspection is done on the Bay board (when the bay presses "Work finished"), so no button here; a finished one can still be viewed
+      if (!open) list.push({ key: "teaminsp", label: "Self-Inspection", icon: "mdi:clipboard-check-multiple-outline", current: false, run: () => setTeamInspJobId(job.id) });
     }
     // Review Team Inspection Sheet (Department Head: Approved Yes / No)
     if (evDept?.hasTeamReview && evDept.teamReviewStageNo && job.stageNo >= evDept.teamReviewStageNo && live) {
@@ -610,10 +704,13 @@ export default function DepartmentDashboard({ department }) {
     const current = actions.find((a) => a.current);
     const extra = actions.find((a) => a.key === "extra"); // shown as its own button, not inside the menu
     const others = actions.filter((a) => a !== current && a !== extra);
+    const atBay = Boolean((tcDept?.hasTeamCheck && job.status === "IN_PROGRESS" && job.stageNo === (tcDept.teamCheckStageNo ?? 9)) || (evDept?.hasTeamInspection && evDept.teamInspectionStageNo && job.status === "IN_PROGRESS" && job.stageNo === evDept.teamInspectionStageNo));   // Team Self-Inspection is done on the Bay board
+    const bayNote = atBay ? <span className="small text-muted d-inline-flex align-items-center gap-1 px-1" title="The team completes the Team Self-Inspection on the Bay board"><Icon icon="mdi:garage-variant" width="16" height="16" /> Done on the Bay board</span> : null;
 
     if (block) {
       return (
         <div className="d-flex flex-wrap gap-2">
+          {bayNote && <div className="w-100">{bayNote}</div>}
           {/* phone: only the current stage, Extra Job Scope and View are outside; the buttons of the completed stages are in "More" */}
           {current && (
             <Button size="sm" variant={current.variant || "primary"} className="flex-fill" onClick={current.run}>
@@ -635,6 +732,7 @@ export default function DepartmentDashboard({ department }) {
 
     return (
       <div className="d-flex gap-1 justify-content-end align-items-center">
+        {bayNote}
         {current && (
           <Button size="sm" variant={current.variant || "primary"} className="text-nowrap" onClick={current.run}>
             <Icon icon={current.icon} width="18" height="18" /> {current.label}
@@ -704,7 +802,7 @@ export default function DepartmentDashboard({ department }) {
         .dd-jobno { white-space: nowrap; display: inline-block; background: #f3f4f6; color: #111827; border: 1px solid #e5e7eb; border-radius: 6px; padding: 2px 8px; font-weight: 700; font-size: .8rem; font-variant-numeric: tabular-nums; }
         .dd-plate { display: inline-flex; background: #fde047; color: #111; border: 1px solid #a16207; border-radius: 5px; padding: 0 7px; font-weight: 800; font-size: .76rem; letter-spacing: .05em; white-space: nowrap; }
         .dd-avatar { width: 32px; height: 32px; border-radius: 50%; background: #eef0f3; color: #374151; font-weight: 700; display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; }
-        .dd-m-card { border: 1px solid #e5e7eb; border-radius: 12px; box-shadow: 0 1px 2px rgba(16,24,40,.05); }
+        .dd-m-card { border: 1.5px solid #111827; border-radius: 12px; box-shadow: 0 2px 6px rgba(15,23,42,.10), 0 6px 16px -6px rgba(15,23,42,.18); }
         .dd-m-card.dd-up { border-left: 3px solid #16a34a; }
         .dd-m-card.dd-today { background: #fffbeb !important; border-left: 3px solid #c8102e; }
         .dd-table { table-layout: fixed; }
@@ -725,20 +823,33 @@ export default function DepartmentDashboard({ department }) {
         @media (min-width: 768px) { .dd-stickybar { padding: 12px 16px 0; margin-bottom: 8px; } }
         .dd-jh, .dd-jc { display: grid; grid-template-columns: minmax(0, 27fr) minmax(0, 22fr) minmax(0, 17fr) minmax(0, 17fr) minmax(170px, 14fr); column-gap: 16px; }
         .dd-jh { padding: 10px 18px 8px; color: #6b7280; font-size: .7rem; letter-spacing: .06em; text-transform: uppercase; font-weight: 600; }
-        .dd-jc { background: #f1f4f8; border: 1px solid #dde2ea; border-left: 4px solid #e5e7eb; border-radius: 12px; padding: 16px 18px 16px 16px; box-shadow: 0 1px 2px rgba(16,24,40,.05); transition: box-shadow .15s, border-color .15s; font-size: .86rem; overflow-wrap: anywhere; }
-        .dd-jc:hover { box-shadow: 0 6px 18px rgba(16,24,40,.12); border-color: #c5ccd8; border-left-color: inherit; }
+        .dd-jc { position: relative; background: #e6ecf5; border: 1.5px solid #111827; border-left: 5px solid #111827; border-radius: 12px; padding: 16px 18px 16px 16px; box-shadow: 0 2px 6px rgba(15,23,42,.10), 0 6px 16px -6px rgba(15,23,42,.18); transition: box-shadow .15s, border-color .15s; font-size: .86rem; overflow-wrap: anywhere; }
+        .dd-jc:hover { box-shadow: 0 4px 10px rgba(15,23,42,.14), 0 10px 24px -8px rgba(15,23,42,.25); }
         .dd-jc.dd-up { border-left-color: #16a34a; } .dd-jc.dd-today { background: #fdf5dc; border-left-color: #c8102e; }
         .dd-jc.dd-late { border-left-color: #dc2626; } .dd-jc.dd-done { border-left-color: #16a34a; } .dd-jc.dd-off { border-left-color: #9ca3af; color: #6b7280; }
-        .dd-m-card { background: #f1f4f8; }
+        .dd-m-card { background: #e6ecf5; }
+        .dd-more-btn { flex: none; width: 44px; height: 44px; border: 1px solid #cbd5e1; border-radius: 12px; background: #fff; color: #0f172a; display: grid; place-items: center; } .dd-more-btn:active { background: #f1f5f9; }
+        .dd-jc-more { display: none; }
         .dd-m-card.dd-late { border-left: 3px solid #dc2626 !important; } .dd-m-card.dd-done { border-left: 3px solid #16a34a !important; } .dd-m-card.dd-off { border-left: 3px solid #9ca3af !important; }
         .dd-lbl { display: none; color: #9ca3af; font-size: .64rem; letter-spacing: .06em; text-transform: uppercase; font-weight: 700; margin-bottom: 4px; }
         @media (max-width: 1199.98px) {
           .dd-jh { display: none; }
           .dd-lbl { display: block; }
           .dd-jc { grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr) minmax(0, .9fr); column-gap: 14px; row-gap: 8px; padding: 12px 14px 12px 12px; }
-          .dd-jc > div:nth-child(4) { grid-column: 1 / span 2; }
-          .dd-jc > div:nth-child(5) { grid-column: 3; align-self: end; }
+          .dd-jc { padding-right: 66px; }
+          .dd-jc > div:nth-child(4) { grid-column: 1 / -1; }
+          .dd-jc > div:nth-child(5) { grid-column: 1 / -1; align-self: stretch; border-top: 1px solid #b9c4d6; padding-top: 10px; }
+          .dd-jc .dd-act, .dd-jc .dd-act > div { justify-content: flex-start; }
           .dd-jc .dd-id { margin-bottom: 6px; }
+          /* tablet: the card is short; the arrow opens the appointment / team and the reports */
+          .dd-jc-more { display: grid; position: absolute; top: 10px; right: 10px; }
+          .dd-jc:not(.dd-open) > .dd-c3, .dd-jc:not(.dd-open) > .dd-c4 { display: none; }
+          .dd-jc:not(.dd-open) > .dd-c2 { grid-column: span 2; }
+          .dd-jc:not(.dd-open) { padding-top: 8px; padding-bottom: 8px; row-gap: 4px; }
+          .dd-jc:not(.dd-open) .dd-id { margin-bottom: 3px; }
+          .dd-jc:not(.dd-open) > .dd-c2 .dd-lbl { display: none; }
+          .dd-jc:not(.dd-open) > div:nth-child(5) { padding-top: 6px; }
+          .dd-jc .dd-act .btn, .dd-jc .dd-act .dropdown-toggle { min-height: 40px; }
         }
         .dd-id { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; margin-bottom: 8px; }
         .dd-when { color: #6b7280; font-size: .74rem; white-space: nowrap; }
@@ -894,68 +1005,13 @@ export default function DepartmentDashboard({ department }) {
           ) : (
             <>
               {/* Tablet + desktop: one card per job (3 columns on a tablet, 5 on a desktop) */}
-              <div className="d-none d-md-flex flex-column gap-2">
-                {shown.map((j) => (
-                  <div key={j.id} className={`dd-jc ${cardClass(j)}`}>
-                    <div>
-                      <div className="dd-id">
-                        <span className="dd-jobno">{j.jobNo}</span>
-                        <span className="dd-when" title={j.updatedAt ? `Last updated ${since(j.updatedAt)} ago` : ""}>{j.createdAt ? new Date(j.createdAt).toLocaleDateString("en-GB", { day: "2-digit", month: "short" }) : "-"}{j.updatedAt ? ` · upd ${since(j.updatedAt)} ago` : ""}</span>
-                      </div>
-                      <div className="dd-cust">
-                        <span className="dd-avatar">{initialOf(j.customerName)}</span>
-                        <div className="dd-cust-t">
-                          <div className="dd-cust-n">{j.customerName}</div>
-                          {j.regNo ? <span className="dd-plate">{j.regNo}</span> : <small className="text-muted">-</small>}
-                        </div>
-                        <ContactButtons job={j} size={32} />
-                      </div>
-                      {j.customerMatter && <div className="small text-muted fst-italic text-truncate mt-1" title={j.customerMatter}>“{j.customerMatter}”</div>}
-                      <TransferTag job={j} />
-                    </div>
-                    <div><span className="dd-lbl">Stage</span><StageCell job={j} bay={bayStatus?.[j.id]} /></div>
-                    <div>
-                      <span className="dd-lbl">Appointment &amp; team</span>
-                      <div className="dd-people">
-                        <AppointmentCell job={j} />
-                        <div className="dd-ln"><Icon icon="mdi:account-tie-outline" width="15" height="15" /><span className="text-break">{j.consultantName || "-"}{j.consultantMobile ? <span className="text-muted"> · {j.consultantMobile}</span> : null}</span></div>
-                        {(j.teamName || j.bayName) && <div className="dd-ln sub"><Icon icon="mdi:account-group-outline" width="15" height="15" /><span className="text-break">{[j.teamName, j.bayName].filter(Boolean).join(" · ")}</span></div>}
-                      </div>
-                    </div>
-                    <div><span className="dd-lbl">Reports</span><ReportsBox><JobReportsCell rep={reports?.[j.id]} onSheet={(id) => setSheetJobId(id || j.id)} onInvoice={(id) => setInvoiceJobId(id || j.id)} /></ReportsBox></div>
-                    <div className="dd-act"><ViewButton job={j} /></div>
-                  </div>
-                ))}
+              <div className="d-none d-md-flex flex-column gap-3">
+                {shown.map((j) => <DeptJobCard key={j.id} j={j} bay={bayStatus?.[j.id]} rep={reports?.[j.id]} onSheet={setSheetJobId} onInvoice={setInvoiceJobId} actions={<ViewButton job={j} />} />)}
               </div>
 
               {/* Phone: cards */}
               <div className="d-md-none d-flex flex-column gap-2">
-                {shown.map((j) => (
-                  <div key={j.id} className={`dd-m-card p-2 ${cardClass(j)}`}>
-                    <div className="d-flex justify-content-between align-items-center gap-2 flex-wrap">
-                      <div className="d-flex align-items-center gap-2 flex-wrap">
-                        <span className="dd-jobno">{j.jobNo}</span>
-                        <TransferTag job={j} />
-                        {j.regNo && <span className="dd-plate">{j.regNo}</span>}
-                      </div>
-                      <small className="text-muted">{fmtDate(j.createdAt)}</small>
-                    </div>
-                    <div className="d-flex align-items-center justify-content-between gap-2 mt-2">
-                      <div style={{ minWidth: 0 }}>
-                        <div className="fw-bold text-truncate" style={{ color: "#0f172a" }}>{j.customerName}</div>
-                        <small className="text-muted">{[j.teamName, j.bayName].filter(Boolean).join(" · ") || j.consultantName}</small>
-                      </div>
-                      <ContactButtons job={j} size={44} />
-                    </div>
-                    {j.appointmentDate && <div className="mt-2"><AppointmentCell job={j} /></div>}
-                    {j.customerMatter && <div className="small fst-italic mt-2">“{j.customerMatter}”</div>}
-                    <div className="mt-2"><StageCell job={j} bay={bayStatus?.[j.id]} /></div>
-                    {reports?.[j.id] && (reports[j.id].sheet || reports[j.id].estimateBefore || reports[j.id].estimateApproved || reports[j.id].clientPartsToken || reports[j.id].invoice || reports[j.id].scanner?.length > 0) && (
-                      <div className="mt-2"><div className="small fw-semibold text-muted text-uppercase mb-1" style={{ fontSize: ".66rem", letterSpacing: ".06em" }}>Reports</div><JobReportsCell rep={reports[j.id]} onSheet={(id) => setSheetJobId(id || j.id)} onInvoice={(id) => setInvoiceJobId(id || j.id)} /></div>
-                    )}
-                    <div className="mt-2"><ViewButton job={j} block /></div>
-                  </div>
-                ))}
+                {shown.map((j) => <DeptMobileCard key={j.id} j={j} bay={bayStatus?.[j.id]} rep={reports?.[j.id]} onSheet={setSheetJobId} onInvoice={setInvoiceJobId} actions={<ViewButton job={j} block />} />)}
               </div>
             </>
           )}
@@ -993,7 +1049,7 @@ export default function DepartmentDashboard({ department }) {
       {spareJobId && <SparePartsModal key={spareJobId} jobId={spareJobId} onHide={() => setSpareJobId(null)} onSaved={({ jobId, stageCompleted }) => { if (stageCompleted) { if (evDept?.hasCustomerApproval) setApprovalJobId(jobId); else if (drDept?.hasDamageReport) setReportJobId(jobId); } }} />}
       {approvalJobId && <CustomerApprovalModal key={`ca${approvalJobId}`} jobId={approvalJobId} onHide={() => setApprovalJobId(null)} onSaved={({ jobId, stageCompleted }) => { if (stageCompleted && evDept?.hasInternalInspection) setInternalJobId(jobId); }} />}
       {internalJobId && <InternalInspectionModal key={`ii${internalJobId}`} jobId={internalJobId} onHide={() => setInternalJobId(null)} onSaved={({ jobId, stageCompleted }) => { if (stageCompleted && evDept?.hasJobActivation) setActivationJobId(jobId); }} />}
-      {activationJobId && <JobActivationModal key={`ja${activationJobId}`} jobId={activationJobId} onHide={() => setActivationJobId(null)} onSaved={({ jobId, stageCompleted }) => { if (stageCompleted && evDept?.hasTeamInspection) setTeamInspJobId(jobId); }} />}
+      {activationJobId && <JobActivationModal key={`ja${activationJobId}`} jobId={activationJobId} onHide={() => setActivationJobId(null)} onSaved={() => { /* the Team Self-Inspection is done on the Bay board */ }} />}
       {teamInspJobId && <TeamInspectionModal key={`ti${teamInspJobId}`} jobId={teamInspJobId} onHide={() => setTeamInspJobId(null)} onSaved={({ jobId, stageCompleted }) => { if (stageCompleted && evDept?.hasTeamReview) setTeamReviewJobId(jobId); }} />}
       {teamReviewJobId && <TeamReviewModal key={`tr${teamReviewJobId}`} jobId={teamReviewJobId} onHide={() => setTeamReviewJobId(null)} onSaved={({ jobId, reopened, stageCompleted }) => { if (reopened) setTeamInspJobId(jobId); else if (stageCompleted && evDept?.hasDeptTransfer) setTransferJobId(jobId); }} />}
       {transferJobId && <DeptTransferModal key={`dt${transferJobId}`} jobId={transferJobId} onHide={() => setTransferJobId(null)} onSaved={({ jobId, stageCompleted, jobEnded }) => { if (!stageCompleted || jobEnded) return; /* jobEnded: the job ended with the transfer (Wash), nothing opens by itself */ if (evDept?.hasJobEnd) setJobEndJobId(jobId); else if (evDept?.hasHandoverCheck) setHandoverJobId(jobId); }} />}
@@ -1011,7 +1067,7 @@ export default function DepartmentDashboard({ department }) {
         <VehicleEvidenceModal key={evidenceJobId} jobId={evidenceJobId} onHide={() => setEvidenceJobId(null)} onSaved={({ jobId, stageCompleted }) => { if (stageCompleted && drDept?.hasDamageReport) setReportJobId(jobId); }} />
       )}
       {reportJobId && <DamageReportModal key={reportJobId} jobId={reportJobId} onHide={() => setReportJobId(null)} onSaved={({ jobId, stageCompleted }) => { if (stageCompleted && jcDept?.hasJobCheck) setCheckJobId(jobId); }} />}
-      {checkJobId && <VehicleJobCheckModal key={`jc${checkJobId}`} jobId={checkJobId} onHide={() => setCheckJobId(null)} onSaved={({ jobId, stageCompleted }) => { if (stageCompleted && tcDept?.hasTeamCheck) setWashTeamJobId(jobId); }} />}
+      {checkJobId && <VehicleJobCheckModal key={`jc${checkJobId}`} jobId={checkJobId} onHide={() => setCheckJobId(null)} onSaved={({ jobId, stageCompleted }) => { /* the Team Self-Inspection is done on the Bay board */ }} />}
       {washTeamJobId && <WashTeamInspectionModal key={`tc${washTeamJobId}`} jobId={washTeamJobId} onHide={() => setWashTeamJobId(null)} onSaved={({ jobId, stageCompleted }) => { if (stageCompleted && dcDept?.hasDryingCheck) setDryJobId(jobId); }} />}
       {dryJobId && <WashDryingAreaModal key={`dc${dryJobId}`} jobId={dryJobId} onHide={() => setDryJobId(null)} onSaved={({ jobId, stageCompleted }) => { if (stageCompleted && icDept?.hasInternalCheck) setIntJobId(jobId); }} />}
       {intJobId && <WashInternalInspectionModal key={`ic${intJobId}`} jobId={intJobId} onHide={() => setIntJobId(null)} onSaved={({ jobId, stageCompleted }) => { if (stageCompleted && evDept?.hasDeptTransfer) setTransferJobId(jobId); }} />}

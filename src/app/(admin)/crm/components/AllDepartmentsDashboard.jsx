@@ -319,6 +319,98 @@ const toneOf = (j, overdueHours) => {
 };
 const initialOf = (n) => (n || "?").trim().charAt(0).toUpperCase();
 
+// Tablet / desktop job card. On a tablet (below 1200px) it shows only the basics + the action buttons; the arrow opens the rest.
+function JobCard({ j, overdueHours, bay, rep, onSheet, onInvoice }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className={`da-jc ${open ? "da-open" : ""} ${apptRowClass(j)} ${toneOf(j, overdueHours)}`}>
+      <div>
+        <div className="da-id">
+          <span className="da-jobno">{j.jobNo}</span>
+          <span className="da-when" title={j.updatedAt ? `Last updated ${ago(j.updatedAt)} ago` : ""}>{j.createdAt ? new Date(j.createdAt).toLocaleDateString("en-GB", { day: "2-digit", month: "short" }) : "-"}{j.updatedAt ? ` · upd ${ago(j.updatedAt)} ago` : ""}</span>
+        </div>
+        <div className="da-cust">
+          <span className="da-avatar">{initialOf(j.customerName)}</span>
+          <div className="da-cust-t">
+            <div className="da-cust-n">{j.customerName}</div>
+            {j.regNo ? <span className="da-plate">{j.regNo}</span> : <small className="text-muted">-</small>}
+          </div>
+          <ContactButtons job={j} size={32} />
+        </div>
+        <TransferTag job={j} compact />
+      </div>
+      <div className="da-c2"><span className="da-lbl">Stage</span><StageCell job={j} showDept overdueHours={overdueHours} bay={bay} /></div>
+      <div className="da-c3">
+        <span className="da-lbl">Appointment &amp; team</span>
+        <div className="da-people">
+          <AppointmentCell job={j} />
+          <div className="da-ln"><Icon icon="mdi:account-tie-outline" width="15" height="15" /><span className="text-break">{j.consultantName || "-"}</span></div>
+          {(j.teamName || j.bayName) && <div className="da-ln sub"><Icon icon="mdi:account-group-outline" width="15" height="15" /><span className="text-break">{[j.teamName, j.bayName].filter(Boolean).join(" · ")}</span></div>}
+        </div>
+      </div>
+      <div className="da-c4"><span className="da-lbl">Reports</span><ReportsBox><JobReportsCell rep={rep} onSheet={(id) => onSheet(id || j.id)} onInvoice={(id) => onInvoice(id || j.id)} /></ReportsBox></div>
+      <div className="da-act"><JobActionsCell job={j} /></div>
+      <button type="button" className="da-more-btn da-jc-more" aria-expanded={open} aria-label={open ? "Hide the details" : "Show the details"} onClick={() => setOpen(!open)}>
+        <Icon icon={open ? "mdi:chevron-up" : "mdi:chevron-down"} width="24" height="24" />
+      </button>
+    </div>
+  );
+}
+
+// Phone job card: only the basics and the action buttons; the rest opens with the arrow (so a card is not tall)
+function MobileJobCard({ j, overdueHours, bay, apptClass, toneClass, rep, onSheet, onInvoice }) {
+  const [open, setOpen] = useState(false);
+  const done = j.status === "COMPLETED", cancelled = j.status === "CANCELLED";
+  const color = done ? "#16a34a" : cancelled ? "#64748b" : getDepartmentUi(j.departmentName).color;
+  const stageName = done ? "Completed" : cancelled ? "Cancelled" : (j.stageName ?? "-");
+  const hasReports = !!rep && (rep.sheet || rep.estimateBefore || rep.estimateApproved || rep.clientPartsToken || rep.invoice || rep.scanner?.length > 0);
+  return (
+    <Card className={`da-m-card ${apptClass} ${toneClass}`}>
+      <Card.Body className="py-2">
+        <div className="d-flex align-items-center gap-2">
+          <div className="d-flex align-items-center gap-2 flex-wrap flex-grow-1" style={{ minWidth: 0 }}>
+            <span className="da-jobno">{j.jobNo}</span>
+            <TransferTag job={j} />
+            {j.regNo && <span className="da-plate">{j.regNo}</span>}
+          </div>
+          <button type="button" className="da-more-btn" aria-expanded={open} aria-label={open ? "Hide the details" : "Show the details"} onClick={() => setOpen(!open)}>
+            <Icon icon={open ? "mdi:chevron-up" : "mdi:chevron-down"} width="24" height="24" />
+          </button>
+        </div>
+        <div className="d-flex align-items-center justify-content-between gap-2 mt-2">
+          <div className="fw-bold text-truncate" style={{ color: "#0f172a", minWidth: 0 }}>{j.customerName}</div>
+          <ContactButtons job={j} size={40} />
+        </div>
+        <div className="mt-1 d-flex align-items-center gap-2" style={{ minWidth: 0 }}>
+          <span className="d-inline-flex align-items-center gap-1 rounded-pill px-2 py-1 small fw-semibold text-truncate" style={{ color, background: tintOf(color, 11), border: `1px solid ${tintOf(color, 28)}`, maxWidth: "100%" }}>
+            <Icon icon={getDepartmentUi(j.departmentName).icon} width="14" height="14" className="flex-shrink-0" /> <span className="text-truncate">{stageName}</span>
+          </span>
+          {!done && !cancelled && <span className="flex-shrink-0"><StageTime job={j} overdueHours={overdueHours} /></span>}
+        </div>
+        <div className="mt-2"><JobActionsCell job={j} block /></div>
+        {open && (
+          <div className="mt-2 pt-2 border-top d-flex flex-column gap-2">
+            <div className="d-flex flex-wrap align-items-center gap-2">
+              <Badge bg={(STATUS[j.status] || STATUS.IN_PROGRESS).bg}>{(STATUS[j.status] || {}).label || j.status}</Badge>
+              <DeptBadge name={j.departmentName} />
+              <small className="text-muted ms-auto">{j.createdAt ? new Date(j.createdAt).toLocaleDateString("en-GB", { day: "2-digit", month: "short" }) : ""}{j.updatedAt ? ` · upd. ${ago(j.updatedAt)} ago` : ""}</small>
+            </div>
+            {j.appointmentDate && <AppointmentCell job={j} />}
+            {(j.consultantName || j.teamName || j.bayName) && (
+              <div className="small lh-sm">
+                {j.consultantName && <div className="d-flex align-items-start gap-1"><Icon icon="mdi:account-tie-outline" width="15" height="15" className="text-muted mt-1 flex-shrink-0" /><span className="text-break">{j.consultantName}</span></div>}
+                {(j.teamName || j.bayName) && <div className="d-flex align-items-start gap-1 mt-1 text-muted"><Icon icon="mdi:account-group-outline" width="15" height="15" className="mt-1 flex-shrink-0" /><span className="text-break">{[j.teamName, j.bayName].filter(Boolean).join(" · ")}</span></div>}
+              </div>
+            )}
+            <StageCell job={j} overdueHours={overdueHours} bay={bay} />
+            {hasReports && <div><div className="small fw-semibold text-muted text-uppercase mb-1" style={{ fontSize: ".66rem", letterSpacing: ".06em" }}>Reports</div><JobReportsCell rep={rep} onSheet={(id) => onSheet(id || j.id)} onInvoice={(id) => onInvoice(id || j.id)} /></div>}
+          </div>
+        )}
+      </Card.Body>
+    </Card>
+  );
+}
+
 /* ----------------------------- dashboard ----------------------------- */
 // Overview of every department in one page. Counts: GET /jobs/summary. Table: GET /jobs/page (one page at a time).
 export default function AllDepartmentsDashboard() {
@@ -441,10 +533,12 @@ export default function AllDepartmentsDashboard() {
         @media (min-width: 768px) { .da-stickybar { position: sticky; top: var(--da-top, 0px); z-index: 15; background: #fff; margin: 0 -8px 8px; padding: 8px 8px 0; box-shadow: 0 8px 10px -8px rgba(15,23,42,.28); } }
         .da-stickybar .da-chips { padding-bottom: 8px; } .da-stickybar .row { margin-bottom: 8px !important; }
         .da-jh { padding: 0 18px 8px; color: #6b7280; font-size: .7rem; letter-spacing: .06em; text-transform: uppercase; font-weight: 600; }
-        .da-jc { background: #f1f4f8; border: 1px solid #dde2ea; border-left: 4px solid #e5e7eb; border-radius: 12px; padding: 16px 18px 16px 16px; box-shadow: 0 1px 2px rgba(16,24,40,.05); transition: box-shadow .15s, border-color .15s; font-size: .86rem; overflow-wrap: anywhere; }
-        .da-jc:hover { box-shadow: 0 6px 18px rgba(16,24,40,.12); border-color: #c5ccd8; border-left-color: inherit; }
+        .da-jc { background: #e6ecf5; border: 1.5px solid #111827; border-left: 5px solid #111827; border-radius: 12px; padding: 16px 18px 16px 16px; box-shadow: 0 2px 6px rgba(15,23,42,.10), 0 6px 16px -6px rgba(15,23,42,.18); transition: box-shadow .15s, border-color .15s; font-size: .86rem; overflow-wrap: anywhere; }
+        .da-jc:hover { box-shadow: 0 4px 10px rgba(15,23,42,.14), 0 10px 24px -8px rgba(15,23,42,.25); }
         .da-jc.da-up { border-left-color: #16a34a; } .da-jc.da-today { background: #fdf5dc; border-left-color: #c8102e; }
         .da-jc.da-late { border-left-color: #dc2626; } .da-jc.da-done { border-left-color: #16a34a; } .da-jc.da-off { border-left-color: #9ca3af; color: #6b7280; }
+        .da-more-btn { flex: none; width: 44px; height: 44px; border: 1px solid #cbd5e1; border-radius: 12px; background: #fff; color: #0f172a; display: grid; place-items: center; } .da-more-btn:active { background: #f1f5f9; }
+        .da-jc { position: relative; } .da-jc-more { display: none; }
         .da-lbl { display: none; color: #9ca3af; font-size: .64rem; letter-spacing: .06em; text-transform: uppercase; font-weight: 700; margin-bottom: 4px; }
         @media (max-width: 1199.98px) {
           .da-jh { display: none; }
@@ -456,6 +550,20 @@ export default function AllDepartmentsDashboard() {
           .da-jc > div:nth-child(5) .da-act, .da-jc .da-act { justify-content: flex-start; }
           .da-jc .da-act .jac { justify-content: flex-start !important; gap: 8px !important; width: 100%; }
           .da-jc .da-id { margin-bottom: 6px; }
+          /* tablet: the card is short; the arrow opens the appointment / team and the reports */
+          .da-jc { padding-right: 66px; }
+          .da-jc-more { display: grid; position: absolute; top: 10px; right: 10px; }
+          .da-jc:not(.da-open) > .da-c3, .da-jc:not(.da-open) > .da-c4 { display: none; }
+          .da-jc:not(.da-open) > .da-c2 { grid-column: span 2; }
+          /* collapsed = as short as possible */
+          .da-jc:not(.da-open) { padding-top: 8px; padding-bottom: 8px; row-gap: 4px; }
+          .da-jc:not(.da-open) .da-id { margin-bottom: 3px; }
+          .da-jc:not(.da-open) .da-from { margin-top: 4px; }
+          .da-jc:not(.da-open) > .da-c2 .da-lbl { display: none; }
+          .da-jc:not(.da-open) > .da-c2 .da-meta { margin-top: 3px; }
+          .da-jc:not(.da-open) > .da-c2 .da-badges { display: none; }
+          .da-jc:not(.da-open) > div:nth-child(5) { padding-top: 6px; margin-top: 0; }
+          .da-jc .da-act .btn, .da-jc .da-act .dropdown-toggle { min-height: 40px; }
         }
         /* action buttons: easy to hit with a finger (min 44px high), readable text, clear icons */
         @media (max-width: 1199.98px), (pointer: coarse) {
@@ -475,7 +583,7 @@ export default function AllDepartmentsDashboard() {
         .da-table tbody tr.da-up td:first-child { box-shadow: inset 3px 0 0 #16a34a; }
         .da-table tbody tr.da-today td { background: #fffbeb; } .da-table tbody tr.da-today:hover td { background: #fef3c7; }
         .da-table tbody tr.da-today td:first-child { box-shadow: inset 3px 0 0 #c8102e; }
-        .da-m-card { border: 1px solid #e5e7eb !important; border-radius: 12px !important; box-shadow: 0 1px 2px rgba(16,24,40,.05); }
+        .da-m-card { background: #e6ecf5 !important; border: 1.5px solid #111827 !important; border-radius: 12px !important; box-shadow: 0 2px 6px rgba(15,23,42,.10), 0 6px 16px -6px rgba(15,23,42,.18); }
         .da-m-card.da-up { border-left: 3px solid #16a34a !important; }
         .da-m-card.da-today { background: #fffbeb !important; border-left: 3px solid #c8102e !important; }
         .da-jobno { white-space: nowrap; display: inline-block; background: #f3f4f6; color: #111827; border: 1px solid #e5e7eb; border-radius: 6px; padding: 2px 8px; font-weight: 700; font-size: .8rem; font-variant-numeric: tabular-nums; letter-spacing: .01em; }
@@ -647,41 +755,12 @@ export default function AllDepartmentsDashboard() {
 
           {/* Tablet + desktop: one card per job (3 columns on a tablet, 5 on a desktop) */}
           <div className="d-none d-md-block">
-            <div className="d-flex flex-column gap-2">
+            <div className="d-flex flex-column gap-3">
               {loadingFirst && [0, 1, 2, 3].map((n) => (
                 <div key={`sk${n}`} className="da-jc">{[150, 130, 100, 110, 110].map((w, i) => <div key={i}><div className="da-skel" style={{ height: 16, width: w, maxWidth: "100%" }} /></div>)}</div>
               ))}
               {!loadingFirst && rows.length === 0 && <div className="text-center text-muted py-4">No jobs match the filters</div>}
-              {!loadingFirst && pageRows.map((j) => (
-                <div key={j.id} className={`da-jc ${apptRowClass(j)} ${toneOf(j, overdueHours)}`}>
-                  <div>
-                    <div className="da-id">
-                      <span className="da-jobno">{j.jobNo}</span>
-                      <span className="da-when" title={j.updatedAt ? `Last updated ${ago(j.updatedAt)} ago` : ""}>{j.createdAt ? new Date(j.createdAt).toLocaleDateString("en-GB", { day: "2-digit", month: "short" }) : "-"}{j.updatedAt ? ` · upd ${ago(j.updatedAt)} ago` : ""}</span>
-                    </div>
-                    <div className="da-cust">
-                      <span className="da-avatar">{initialOf(j.customerName)}</span>
-                      <div className="da-cust-t">
-                        <div className="da-cust-n">{j.customerName}</div>
-                        {j.regNo ? <span className="da-plate">{j.regNo}</span> : <small className="text-muted">-</small>}
-                      </div>
-                      <ContactButtons job={j} size={32} />
-                    </div>
-                    <TransferTag job={j} compact />
-                  </div>
-                  <div><span className="da-lbl">Stage</span><StageCell job={j} showDept overdueHours={overdueHours} bay={bayStatus?.[j.id]} /></div>
-                  <div>
-                    <span className="da-lbl">Appointment &amp; team</span>
-                    <div className="da-people">
-                      <AppointmentCell job={j} />
-                      <div className="da-ln"><Icon icon="mdi:account-tie-outline" width="15" height="15" /><span className="text-break">{j.consultantName || "-"}</span></div>
-                      {(j.teamName || j.bayName) && <div className="da-ln sub"><Icon icon="mdi:account-group-outline" width="15" height="15" /><span className="text-break">{[j.teamName, j.bayName].filter(Boolean).join(" · ")}</span></div>}
-                    </div>
-                  </div>
-                  <div><span className="da-lbl">Reports</span><ReportsBox><JobReportsCell rep={reports?.[j.id]} onSheet={(id) => setSheetJobId(id || j.id)} onInvoice={(id) => setInvoiceJobId(id || j.id)} /></ReportsBox></div>
-                  <div className="da-act"><JobActionsCell job={j} /></div>
-                </div>
-              ))}
+              {!loadingFirst && pageRows.map((j) => <JobCard key={j.id} j={j} overdueHours={overdueHours} bay={bayStatus?.[j.id]} rep={reports?.[j.id]} onSheet={setSheetJobId} onInvoice={setInvoiceJobId} />)}
             </div>
           </div>
 
@@ -696,33 +775,7 @@ export default function AllDepartmentsDashboard() {
               </Card.Body></Card>
             ))}
             {!loadingFirst && rows.length === 0 && <div className="text-center text-muted py-4">No jobs match the filters</div>}
-            {!loadingFirst && pageRows.map((j) => (
-              <Card key={j.id} className={`da-m-card ${apptRowClass(j)} ${toneOf(j, overdueHours)}`}>
-                <Card.Body className="py-2">
-                  <div className="d-flex justify-content-between align-items-center gap-2 flex-wrap">
-                    <div className="d-flex align-items-center gap-2 flex-wrap">
-                      <span className="da-jobno">{j.jobNo}</span>
-                      <TransferTag job={j} />
-                      {j.regNo && <span className="da-plate">{j.regNo}</span>}
-                    </div>
-                    <Badge bg={(STATUS[j.status] || STATUS.IN_PROGRESS).bg}>{(STATUS[j.status] || {}).label || j.status}</Badge>
-                  </div>
-                  <div className="d-flex align-items-center justify-content-between gap-2 mt-2">
-                    <div style={{ minWidth: 0 }}>
-                      <div className="fw-bold text-truncate" style={{ color: "#0f172a" }}>{j.customerName}</div>
-                      <small className="text-muted">{[j.teamName, j.bayName].filter(Boolean).join(" · ") || j.consultantName}</small>
-                    </div>
-                    <ContactButtons job={j} size={44} />
-                  </div>
-                  {j.appointmentDate && <div className="mt-2"><AppointmentCell job={j} /></div>}
-                  <div className="mt-2"><StageCell job={j} showDept overdueHours={overdueHours} bay={bayStatus?.[j.id]} /></div>
-                  {reports?.[j.id] && (reports[j.id].sheet || reports[j.id].estimateBefore || reports[j.id].estimateApproved || reports[j.id].clientPartsToken || reports[j.id].invoice || reports[j.id].scanner?.length > 0) && (
-                    <div className="mt-2"><div className="small fw-semibold text-muted text-uppercase mb-1" style={{ fontSize: ".66rem", letterSpacing: ".06em" }}>Reports</div><JobReportsCell rep={reports[j.id]} onSheet={(id) => setSheetJobId(id || j.id)} onInvoice={(id) => setInvoiceJobId(id || j.id)} /></div>
-                  )}
-                  <div className="mt-2"><JobActionsCell job={j} block /></div>
-                </Card.Body>
-              </Card>
-            ))}
+            {!loadingFirst && pageRows.map((j) => <MobileJobCard key={j.id} j={j} overdueHours={overdueHours} bay={bayStatus?.[j.id]} apptClass={apptRowClass(j)} toneClass={toneOf(j, overdueHours)} rep={reports?.[j.id]} onSheet={setSheetJobId} onInvoice={setInvoiceJobId} />)}
           </div>
 
           {total > 0 && (

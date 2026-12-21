@@ -160,7 +160,9 @@ export default function JobActionsCell({ job, block = false }) {
   const teamStage = tcDept?.teamCheckStageNo ?? 9;
   if (tcDept?.hasTeamCheck && reach(teamStage)) {
     const open = job.stageNo === teamStage;
-    list.push({ key: "teamcheck", label: open ? "Team Inspection" : "Team Check", icon: "mdi:account-group-outline", current: open, run: () => setWashTeamOpen(true) });
+    // the open one is done on the Bay board (Work finished): the stage stays visible, but the button is off
+    list.push(open ? { key: "teamcheck", label: "Team Inspection", icon: "mdi:garage-variant", current: true, disabled: true, variant: "outline-secondary", title: "Done on the Bay board when the bay presses Work finished", run: () => {} }
+      : { key: "teamcheck", label: "Team Check", icon: "mdi:account-group-outline", current: false, run: () => setWashTeamOpen(true) });
   }
 
   // Wash: Drying Area (the stage right after the team self-inspection)
@@ -212,9 +214,11 @@ export default function JobActionsCell({ job, block = false }) {
   // Team Self-Inspection (after Job Activation)
   const teamInspStage = evDept?.teamInspectionStageNo;
   // only after the bay laptop says "Work finished" (Bay Station); a job that is not in a bay shows it as before
-  if (evDept?.hasTeamInspection && teamInspStage && reach(teamInspStage) && !job.bayWorkPending) {
+  if (evDept?.hasTeamInspection && teamInspStage && reach(teamInspStage)) {
     const open = job.stageNo === teamInspStage;
-    list.push({ key: "teaminsp", label: open ? "Team Self-Inspection" : "Self-Inspection", icon: "mdi:clipboard-check-multiple-outline", current: open, run: () => setTeamInspOpen(true) });
+    // the bay completes it on the Bay board (Work finished): the stage stays visible, but the button is off
+    if (job.bayWorkPending && open) list.push({ key: "teaminsp", label: "Team Self-Inspection", icon: "mdi:garage-variant", current: true, disabled: true, variant: "outline-secondary", title: "Done on the Bay board when the bay presses Work finished", run: () => {} });
+    else if (!job.bayWorkPending) list.push({ key: "teaminsp", label: open ? "Team Self-Inspection" : "Self-Inspection", icon: "mdi:clipboard-check-multiple-outline", current: open, run: () => setTeamInspOpen(true) });
   }
 
   // Review Team Inspection Sheet (Department Head: Approved Yes / No)
@@ -299,7 +303,7 @@ export default function JobActionsCell({ job, block = false }) {
           {waitingForDepartment && <PreDepartmentActions job={job} block={block} />}
           {/* phone: only the current stage, Extra Job Scope and View are outside; the buttons of the completed stages are in "More" */}
           {current && (
-            <Button size="sm" variant={current.variant || "primary"} className="flex-fill" onClick={current.run}>
+            <Button size="sm" variant={current.variant || "primary"} className="flex-fill" onClick={current.run} disabled={Boolean(current.disabled)} title={current.title}>
               <Icon icon={current.icon} width="18" height="18" /> {current.label}
             </Button>
           )}
@@ -314,10 +318,10 @@ export default function JobActionsCell({ job, block = false }) {
           {others.length > 0 && <ActionMenu id={`more-m-${job.id}`} actions={others} label="More" icon="mdi:dots-horizontal" block />}
         </div>
       ) : (
-        <div className="jac d-flex flex-wrap gap-1 justify-content-end align-items-center">
+        <div className="d-flex gap-1 justify-content-end align-items-center">
           {waitingForDepartment && <PreDepartmentActions job={job} block={block} />}
           {current && (
-            <Button size="sm" variant={current.variant || "primary"} className="text-nowrap" onClick={current.run}>
+            <Button size="sm" variant={current.variant || "primary"} className="text-nowrap" onClick={current.run} disabled={Boolean(current.disabled)} title={current.title}>
               <Icon icon={current.icon} width="18" height="18" /> {current.label}
             </Button>
           )}
@@ -326,11 +330,7 @@ export default function JobActionsCell({ job, block = false }) {
             <Icon icon={extra.icon} width="18" height="18" /> {extra.label}
           </Button>
         )}
-          {/* View is a real button (not hidden in the menu): easy to find and to tap on a tablet */}
-          <Button size="sm" variant="outline-primary" className="text-nowrap" onClick={() => setViewOpen(true)} title="View job details">
-            <Icon icon="mdi:eye-outline" width="18" height="18" /> View
-          </Button>
-          {others.length > 0 && <ActionMenu id={`all-${job.id}`} actions={others} />}
+          <ActionMenu id={`all-${job.id}`} actions={[...others, { key: "view", label: "View", icon: "mdi:eye-outline", run: () => setViewOpen(true) }]} />
         </div>
       )}
 

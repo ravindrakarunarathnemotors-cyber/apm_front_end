@@ -28,6 +28,14 @@ const invoiceEditApi = apiSlice.injectEndpoints({
       query: ({ jobId, quoteId }) => ({ url: `/invoice/jobs/${jobId}/quotes/${quoteId}`, method: "DELETE", body: { extraWork: true } }),
       invalidatesTags: ["Evidence", "Inventory"],
     }),
+    approveInvoicePending: builder.mutation({     // { jobId, pid }: the customer approved an item of the Extra Job Scope: it is ordered from Inventory now
+      query: ({ jobId, pid }) => ({ url: `/invoice/jobs/${jobId}/pending-items/${pid}/approve`, method: "POST", body: { extraWork: true } }),
+      invalidatesTags: ["Evidence", "Inventory"],
+    }),
+    rejectInvoicePending: builder.mutation({      // { jobId, pid }: the customer did not approve: the item is dropped
+      query: ({ jobId, pid }) => ({ url: `/invoice/jobs/${jobId}/pending-items/${pid}`, method: "DELETE", body: { extraWork: true } }),
+      invalidatesTags: ["Evidence", "Inventory"],
+    }),
     removeInvoiceItem: builder.mutation({         // { jobId, lineId, reason? }: Extra work window
       query: ({ jobId, lineId, reason, hint }) => ({ url: `/invoice/jobs/${jobId}/lines/${lineId}`, method: "DELETE", body: { extraWork: true, ...(reason ? { reason } : {}), ...(hint ? { hint } : {}) } }),
       invalidatesTags: ["Evidence", "Inventory"],
@@ -35,4 +43,4 @@ const invoiceEditApi = apiSlice.injectEndpoints({
   }),
 });
 
-export const { useSetInvoiceLineQtyMutation, useRemoveInvoiceItemMutation, useSetInvoiceLineAdjustMutation, useSetInvoiceAdjustMutation, useNotifyInventoryMutation, useAddInvoiceQuoteMutation, useCancelInvoiceQuoteMutation } = invoiceEditApi;
+export const { useSetInvoiceLineQtyMutation, useRemoveInvoiceItemMutation, useSetInvoiceLineAdjustMutation, useSetInvoiceAdjustMutation, useNotifyInventoryMutation, useAddInvoiceQuoteMutation, useCancelInvoiceQuoteMutation, useApproveInvoicePendingMutation, useRejectInvoicePendingMutation } = invoiceEditApi;
