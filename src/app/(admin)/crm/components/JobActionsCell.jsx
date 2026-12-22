@@ -23,6 +23,9 @@ import DeptTransferModal from "./DeptTransferModal"; // Transfer to other depart
 import JobEndModal from "./JobEndModal"; // Job Completed / copy the job card to the Account Department
 import HandoverCheckModal from "./HandoverCheckModal"; // Handover readiness (after Job Completed)
 import { useNotifyInvoiceReadyMutation } from "./jobCancelApi";
+import ChangeConsultantModal from "./ChangeConsultantModal"; // change the vehicle's consultant (until the job is completed)
+import JobCancelModal from "./JobCancelModal"; // Cancel Job (before the Vehicle Evidence stage is completed)
+import { usePermissions } from "./permissionsApi"; // "job.cancel" permission
 import DeliveryReviewModal from "./DeliveryReviewModal"; // Delivery Review (after Handover Readiness)
 import FreeInspectionModal from "./FreeInspectionModal"; // Free Inspection Schedule (after Delivery Review)
 import InvoiceModal from "./InvoiceModal"; // Invoice + payments (created when the Customer Approval is completed)
@@ -79,6 +82,9 @@ export default function JobActionsCell({ job, block = false }) {
   const [teamOpen, setTeamOpen] = useState(false);
   const [bayOpen, setBayOpen] = useState(false);
   const [evidenceOpen, setEvidenceOpen] = useState(false);
+  const [cancelOpen, setCancelOpen] = useState(false);
+  const [consultOpen, setConsultOpen] = useState(false);
+  const { can } = usePermissions();
   const [reportOpen, setReportOpen] = useState(false);
   const [washTeamOpen, setWashTeamOpen] = useState(false); // Wash: Team Self-Inspection
   const [dryOpen, setDryOpen] = useState(false); // Wash: Drying Area
@@ -284,6 +290,15 @@ export default function JobActionsCell({ job, block = false }) {
     list.push({ key: "extra", label: "Extra Job Scope", icon: "mdi:playlist-plus", current: false, run: () => setExtraOpen(true) });
   }
 
+  // Change Consultant: any time before the job is completed or cancelled
+  if (job.status === "IN_PROGRESS" && can("job.change_consultant")) {
+    list.push({ key: "consultant", label: "Change Consultant", icon: "mdi:account-switch-outline", current: false, run: () => setConsultOpen(true) });
+  }
+  // Cancel Job: until the Vehicle Evidence stage is completed, for users who have the "job.cancel" permission
+  if (live && job.status === "IN_PROGRESS" && can("job.cancel") && Number(job.stageNo) <= Number(evStage)) {
+    list.push({ key: "cancel", label: "Cancel Job", icon: "mdi:cancel", current: false, run: () => setCancelOpen(true) });
+  }
+
   const current = list.find((a) => a.current);
   const extra = list.find((a) => a.key === "extra"); // shown as its own button, not inside the menu
   const others = list.filter((a) => a !== current && a !== extra);
@@ -347,6 +362,8 @@ export default function JobActionsCell({ job, block = false }) {
       {deliveryOpen && <DeliveryReviewModal key={`dr${job.id}`} jobId={job.id} onHide={() => setDeliveryOpen(false)} onSaved={({ stageCompleted }) => { if (stageCompleted && evDept?.hasFreeInspection) setFreeInspOpen(true); }} />}
       {freeInspOpen && <FreeInspectionModal key={`fi${job.id}`} jobId={job.id} onHide={() => setFreeInspOpen(false)} />}
       {invoiceOpen && <InvoiceModal key={`inv${job.id}`} jobId={job.id} onHide={() => setInvoiceOpen(false)} />}
+      {consultOpen && <ChangeConsultantModal key={`cc${job.id}`} job={job} onHide={() => setConsultOpen(false)} />}
+      {cancelOpen && <JobCancelModal key={`cx${job.id}`} job={job} onHide={() => setCancelOpen(false)} />}
       {extraOpen && <ExtraJobScopeModal key={`ex${job.id}`} jobId={job.id} onHide={() => setExtraOpen(false)} />}
       {inspOpen && <VehicleJobInspectionModal key={`insp${job.id}`} jobId={job.id} onHide={() => setInspOpen(false)} onSaved={({ stageCompleted, spareCompleted }) => { if (!stageCompleted) return; /* spare parts are part of the inspection window now: when they were completed with it, go straight on */ if (spareCompleted) { if (evDept?.hasCustomerApproval) setApprovalOpen(true); else if (hasReport) setReportOpen(true); } else if (evDept?.hasSpareParts) setSpareOpen(true); else if (hasReport) setReportOpen(true); }} />}
       {preEvOpen && <VehicleEvidenceModal key={`pre${job.id}`} jobId={job.id} preDepartment onHide={() => setPreEvOpen(false)} />}

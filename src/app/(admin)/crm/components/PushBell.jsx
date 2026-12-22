@@ -2,6 +2,8 @@
 
 import { useEffect, useRef, useState } from "react";
 import { Icon } from "@iconify/react";
+import { useDispatch } from "react-redux";
+import { apiSlice } from "@/store/features/apiSlice";
 import { useGetPushKeyQuery, useSubscribePushMutation, useUnsubscribePushMutation } from "./pushApi";
 
 // base64url VAPID key -> Uint8Array (required by pushManager.subscribe)
@@ -21,6 +23,7 @@ export default function PushBell() {
   const [unsubscribePush] = useUnsubscribePushMutation();
   const [state, setState] = useState("checking"); // checking | unsupported | off | denied | on
   const [busy, setBusy] = useState(false);
+  const dispatch = useDispatch();
   const audioRef = useRef(null);
   const ctxRef = useRef(null);
 
@@ -56,20 +59,29 @@ export default function PushBell() {
         });
       } catch {}
     };
+    // a push arrived: reload the bell list + the job lists now (no page refresh needed), even when the sound is muted
+    const refresh = () => dispatch(apiSlice.util.invalidateTags(["Jobs"]));
+    let lastSeen = 0;
+    const onVisible = () => { // coming back to this tab / window: catch up with anything that arrived while it was in the background
+      if (document.visibilityState === "visible" && Date.now() - lastSeen > 15000) { lastSeen = Date.now(); refresh(); }
+    };
     const onMsg = (e) => {
       if (e.data?.type !== "PUSH_RECEIVED") return;
+      refresh();
       let muted = false;
       try { muted = localStorage.getItem("notif_muted") === "true"; } catch {} // respects the mute button of the notification bell
       if (muted) return;
       audioRef.current?.play().catch(fallbackBeep);
     };
     window.addEventListener("pointerdown", unlock);
+    document.addEventListener("visibilitychange", onVisible);
     navigator.serviceWorker.addEventListener("message", onMsg);
     return () => {
       window.removeEventListener("pointerdown", unlock);
+      document.removeEventListener("visibilitychange", onVisible);
       navigator.serviceWorker.removeEventListener("message", onMsg);
     };
-  }, []);
+  }, [dispatch]);
 
   /* ---------- subscribe / unsubscribe ---------- */
   const register = async (key) => {

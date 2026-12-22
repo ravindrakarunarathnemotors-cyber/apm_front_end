@@ -491,20 +491,21 @@ export default function AllDepartmentsDashboard() {
     <>
       <style>{`
         /* Jobs Dashboard: neutral surfaces, slate text, ONE accent (brand red) for the current selection, semantic colours for status only */
-        .da-title { font-size: 1.4rem; font-weight: 700; color: #111827; letter-spacing: -.01em; }
+        .da-title { font-size: 1.35rem; font-weight: 700; color: #101828; letter-spacing: -.02em; }
         .da-head { padding: 4px 0 2px; }
-        .da-head-ic { width: 44px; height: 44px; border-radius: 12px; background: #fff; border: 1px solid #e5e7eb; color: #c8102e; box-shadow: 0 1px 2px rgba(16,24,40,.05); }
+        .da-head-ic { width: 44px; height: 44px; border-radius: 12px; background: #111827; border: 0; color: #fff; box-shadow: 0 6px 14px -6px rgba(16,24,40,.45); }
         .da-kpi { transition: box-shadow .15s, border-color .15s; } .da-kpi:hover { border-color: #cbd5e1 !important; }
-        .da-kpi-label { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: .72rem; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: #6b7280; }
-        .da-kpi-value { font-size: 1.7rem; color: #111827; font-variant-numeric: tabular-nums; }
+        .da-kpi-label { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: .68rem; font-weight: 600; letter-spacing: .1em; text-transform: uppercase; color: #667085; }
+        .da-kpi-value { font-size: 1.65rem; color: #101828; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
         .da-kpi-icon { width: 40px; height: 40px; }
-        .da-bar .progress-bar { background: #c8102e; } .da-bar { background: #eef0f3; }
-        .da-toggle { min-height: 46px; background: #fff; color: #111827; border: 1px solid #e5e7eb; border-radius: 12px; box-shadow: 0 1px 2px rgba(16,24,40,.05); font-weight: 600; }
+        .da-bar .progress-bar { background: #111827; } .da-bar { background: #eef0f3; }
+        .da-toggle { min-height: 46px; background: #fff; color: #101828; border: 1px solid #e4e7ec; border-radius: 12px; box-shadow: 0 1px 2px rgba(16,24,40,.05); font-weight: 600; }
         .da-toggle:hover { background: #f9fafb; border-color: #d1d5db; }
-        .da-filters .form-control, .da-filters .form-select { min-height: 42px; border-radius: 10px; border: 1px solid #d1d5db; background-color: #fff; font-size: .9rem; }
-        .da-filters .form-control:focus, .da-filters .form-select:focus { border-color: #9ca3af; box-shadow: 0 0 0 3px rgba(17,24,39,.08); }
-        .da-filters .input-group-text { min-height: 42px; border: 1px solid #d1d5db; border-right: 0; border-radius: 10px 0 0 10px; background: #fff; color: #6b7280; }
-        .da-filters .input-group .form-control { border-left: 0; border-radius: 0 10px 10px 0; }
+        .da-filters .form-control, .da-filters .form-select { min-height: 40px; border-radius: 8px; border: 1px solid #d0d5dd; background-color: #fff; font-size: .88rem; color: #101828; box-shadow: 0 1px 2px rgba(16,24,40,.04); }
+        .da-filters .form-control::placeholder { color: #98a2b3; }
+        .da-filters .form-control:focus, .da-filters .form-select:focus { border-color: #344054; box-shadow: 0 0 0 4px rgba(52,64,84,.1); }
+        .da-filters .input-group-text { min-height: 40px; border: 1px solid #d0d5dd; border-right: 0; border-radius: 8px 0 0 8px; background: #fff; color: #6b7280; }
+        .da-filters .input-group .form-control { border-left: 0; border-radius: 0 8px 8px 0; }
         .da-table { border-collapse: separate; border-spacing: 0; width: 100%; font-size: .86rem; table-layout: fixed; }
         .da-table td { overflow-wrap: anywhere; }
         .da-id { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; margin-bottom: 8px; }
@@ -532,7 +533,7 @@ export default function AllDepartmentsDashboard() {
         .da-jh, .da-jc { display: grid; grid-template-columns: minmax(0, 27fr) minmax(0, 22fr) minmax(0, 17fr) minmax(0, 17fr) minmax(170px, 14fr); column-gap: 16px; }
         @media (min-width: 768px) { .da-stickybar { position: sticky; top: var(--da-top, 0px); z-index: 15; background: #fff; margin: 0 -8px 8px; padding: 8px 8px 0; box-shadow: 0 8px 10px -8px rgba(15,23,42,.28); } }
         .da-stickybar .da-chips { padding-bottom: 8px; } .da-stickybar .row { margin-bottom: 8px !important; }
-        .da-jh { padding: 0 18px 8px; color: #6b7280; font-size: .7rem; letter-spacing: .06em; text-transform: uppercase; font-weight: 600; }
+        .da-jh { padding: 0 18px 8px; color: #667085; font-size: .66rem; letter-spacing: .12em; text-transform: uppercase; font-weight: 600; }
         .da-jc { background: #e6ecf5; border: 1.5px solid #111827; border-left: 5px solid #111827; border-radius: 12px; padding: 16px 18px 16px 16px; box-shadow: 0 2px 6px rgba(15,23,42,.10), 0 6px 16px -6px rgba(15,23,42,.18); transition: box-shadow .15s, border-color .15s; font-size: .86rem; overflow-wrap: anywhere; }
         .da-jc:hover { box-shadow: 0 4px 10px rgba(15,23,42,.14), 0 10px 24px -8px rgba(15,23,42,.25); }
         .da-jc.da-up { border-left-color: #16a34a; } .da-jc.da-today { background: #fdf5dc; border-left-color: #c8102e; }
@@ -586,9 +587,9 @@ export default function AllDepartmentsDashboard() {
         .da-m-card { background: #e6ecf5 !important; border: 1.5px solid #111827 !important; border-radius: 12px !important; box-shadow: 0 2px 6px rgba(15,23,42,.10), 0 6px 16px -6px rgba(15,23,42,.18); }
         .da-m-card.da-up { border-left: 3px solid #16a34a !important; }
         .da-m-card.da-today { background: #fffbeb !important; border-left: 3px solid #c8102e !important; }
-        .da-jobno { white-space: nowrap; display: inline-block; background: #f3f4f6; color: #111827; border: 1px solid #e5e7eb; border-radius: 6px; padding: 2px 8px; font-weight: 700; font-size: .8rem; font-variant-numeric: tabular-nums; letter-spacing: .01em; }
+        .da-jobno { white-space: nowrap; display: inline-block; background: #111827; color: #fff; border: 0; border-radius: 6px; padding: 2px 9px; font-weight: 700; font-size: .78rem; font-variant-numeric: tabular-nums; letter-spacing: .01em; }
         .da-plate { display: inline-flex; background: #fde047; color: #111; border: 1px solid #a16207; border-radius: 5px; padding: 0 7px; font-weight: 800; font-size: .76rem; letter-spacing: .05em; white-space: nowrap; }
-        .da-avatar { width: 32px; height: 32px; border-radius: 50%; background: #eef0f3; color: #374151; font-weight: 700; display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; }
+        .da-avatar { width: 32px; height: 32px; border-radius: 50%; background: #fff; border: 1px solid #cbd5e1; color: #344054; font-weight: 700; display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; }
         .da-page .pagination .page-item.active .page-link { background: #111827; border-color: #111827; color: #fff; }
         .da-page .pagination .page-link { color: #374151; border-color: #e5e7eb; }
         .da-contact { display: inline-flex; align-items: center; justify-content: center; border-radius: 50%; color: #fff !important; text-decoration: none; }
@@ -596,11 +597,12 @@ export default function AllDepartmentsDashboard() {
         .da-stuck { color: #b91c1c; background: #fee2e2; border: 1px solid #fecaca; border-radius: 999px; padding: 0 8px; font-size: .75rem; font-weight: 600; }
         .da-chips { display: flex; gap: 6px; overflow-x: auto; padding: 2px 2px 12px; scrollbar-width: none; }
         .da-chips::-webkit-scrollbar { display: none; }
-        .da-chip { flex: 0 0 auto; display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding: 0 12px; border-radius: 999px; border: 1px solid #e5e7eb; background: #fff; color: #374151; font-weight: 500; font-size: .84rem; white-space: nowrap; transition: background .15s, border-color .15s; }
+        .da-chip { flex: 0 0 auto; display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding: 0 14px; border-radius: 999px; border: 1px solid #d0d5dd; background: #fff; color: #374151; font-weight: 500; font-size: .84rem; white-space: nowrap; transition: background .15s, border-color .15s; }
         .da-chip:hover { background: #f9fafb; border-color: #d1d5db; }
         .da-chip.on { background: #111827; color: #fff; border-color: #111827; }
         .da-chip.danger:not(.on) { color: #b91c1c; border-color: #fecaca; background: #fff; }
-        .da-chip .da-n, .da-n { background: #c8102e; color: #fff; border-radius: 999px; padding: 0 7px; font-size: .7rem; line-height: 17px; font-weight: 600; }
+        .da-chip.danger .da-n { background: #dc2626; }
+        .da-chip .da-n, .da-n { background: #111827; color: #fff; border-radius: 999px; padding: 0 7px; font-size: .7rem; line-height: 17px; font-weight: 600; }
         .da-skel { position: relative; overflow: hidden; background: #eef0f3; border-radius: 8px; }
         .da-skel::after { content: ""; position: absolute; inset: 0; transform: translateX(-100%); background: linear-gradient(90deg, transparent, rgba(255,255,255,.7), transparent); animation: da-shimmer 1.2s infinite; }
         @keyframes da-shimmer { 100% { transform: translateX(100%); } }
@@ -630,11 +632,11 @@ export default function AllDepartmentsDashboard() {
         </div>
         <div className="d-flex gap-2">
           {can("repairtype.manage") && (
-            <Button size="sm" variant="outline-dark" className="d-inline-flex align-items-center gap-1 px-3 fw-semibold" style={{ minHeight: 40, borderRadius: 10 }} onClick={() => setShowRepairTypes(true)}>
+            <Button size="sm" variant="outline-dark" className="d-inline-flex align-items-center gap-1 px-3 fw-semibold" style={{ minHeight: 40, borderRadius: 8 }} onClick={() => setShowRepairTypes(true)}>
               <Icon icon="mdi:wrench-cog-outline" width="18" height="18" /> Repair Type
             </Button>
           )}
-          <Button variant="dark" size="sm" className="d-inline-flex align-items-center gap-1 px-3 fw-semibold" style={{ minHeight: 40, borderRadius: 10 }} onClick={refetch} disabled={isFetching}>
+          <Button variant="dark" size="sm" className="d-inline-flex align-items-center gap-1 px-3 fw-semibold" style={{ minHeight: 40, borderRadius: 8 }} onClick={refetch} disabled={isFetching}>
             {isFetching ? <Spinner size="sm" /> : <Icon icon="mdi:refresh" width="18" height="18" />} <span className="d-none d-sm-inline">Refresh</span>
           </Button>
         </div>
@@ -649,9 +651,9 @@ export default function AllDepartmentsDashboard() {
       {/* KPI row (click to filter the table) */}
       <Row className="g-2 g-md-3 mb-3">
         <Col xs={6} md={3}><Kpi icon="mdi:clipboard-list-outline" label="All jobs" value={kpi.total} color="#111111" active={status === "ALL"} onClick={() => setStatus("ALL")} /></Col>
-        <Col xs={6} md={3}><Kpi icon="mdi:progress-wrench" label="In progress" value={kpi.active} color="#c8102e" active={status === "IN_PROGRESS"} onClick={() => setStatus("IN_PROGRESS")} /></Col>
+        <Col xs={6} md={3}><Kpi icon="mdi:progress-wrench" label="In progress" value={kpi.active} color="#334155" active={status === "IN_PROGRESS"} onClick={() => setStatus("IN_PROGRESS")} /></Col>
         <Col xs={6} md={3}><Kpi icon="mdi:check-circle-outline" label="Completed" value={kpi.done} color="#16a34a" active={status === "COMPLETED"} onClick={() => setStatus("COMPLETED")} /></Col>
-        <Col xs={6} md={3}><Kpi icon="mdi:calendar-today" label="Created today" value={kpi.today} color="#d97706" active={status === "TODAY"} onClick={() => setStatus("TODAY")} /></Col>
+        <Col xs={6} md={3}><Kpi icon="mdi:calendar-today" label="Created today" value={kpi.today} color="#475569" active={status === "TODAY"} onClick={() => setStatus("TODAY")} /></Col>
       </Row>
 
       {/* One card per department (closed by default) */}
@@ -694,7 +696,7 @@ export default function AllDepartmentsDashboard() {
       )}
 
       {/* Filters */}
-      <Card className="da-page" style={{ borderRadius: 12, border: "1px solid #e5e7eb", boxShadow: "0 1px 2px rgba(16,24,40,.05)" }}>
+      <Card className="da-page" style={{ borderRadius: 14, border: "1px solid #e4e7ec", boxShadow: "0 1px 2px rgba(16,24,40,.04), 0 8px 24px -16px rgba(16,24,40,.16)" }}>
         <Card.Body className="p-2 p-md-3 da-filters">
           <div className="da-stickybar" style={{ "--da-top": `${stickyTop}px` }}>
           {/* quick tabs: one tap sets the filters (swipe sideways on a phone) */}

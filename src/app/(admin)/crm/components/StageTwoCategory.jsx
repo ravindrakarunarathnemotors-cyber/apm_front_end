@@ -1,7 +1,7 @@
 "use client";
 
 import { useFormContext, useFieldArray } from "react-hook-form";
-import { Alert, Badge, Button, Col, FormControl, FormLabel, Row, Spinner } from "react-bootstrap";
+import { Alert, Badge, Button, Col, FormControl, Row, Spinner } from "react-bootstrap";
 import { Icon } from "@iconify/react";
 import { useGetCustomerCategoriesQuery } from "@/store/features/apiSlice";
 
@@ -33,20 +33,21 @@ const iconFor = (line) => {
 function FeatureLine({ line }) {
   // "+ More options to be added"
   if (line.startsWith("+")) {
-    return <div className="text-muted fst-italic">{line}</div>;
+    return <div className="sc-more">{line}</div>;
   }
 
   // "Rs. 500,000 – 2,500,000 · 2% off the bill" -> discount part in bold
   const [main, ...rest] = line.split(" · ");
   return (
-    <div className="mb-1">
-      <Icon icon={iconFor(line)} width="16" height="16" /> {main}
+    <div className="sc-line">
+      <Icon icon={iconFor(line)} width="14" height="14" className="sc-ic" /><span>{main}
       {rest.length > 0 && (
         <>
           {" · "}
           <strong>{rest.join(" · ")}</strong>
         </>
       )}
+      </span>
     </div>
   );
 }
@@ -86,13 +87,46 @@ export default function StageTwoCategory() {
 
   return (
     <>
-      <h6 className="fw-bold text-primary mb-2">Customer Category</h6>
+      <style>{`
+        .sc-head { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; }
+        .sc-head .sc-bub { width: 30px; height: 30px; border-radius: 9px; background: #111827; color: #fff; display: inline-flex; align-items: center; justify-content: center; box-shadow: 0 4px 10px -4px rgba(16,24,40,.4); }
+        .sc-head b { display: block; font-size: .95rem; color: #101828; letter-spacing: -.01em; }
+        .sc-head small { color: #667085; font-size: .75rem; }
+        .sc-card { position: relative; display: block; height: 100%; margin: 0; padding: 10px 12px 8px; border: 1px solid #e4e7ec; border-top: 3px solid var(--cc); border-radius: 12px; background: #fff; box-shadow: 0 1px 2px rgba(16,24,40,.04); transition: border-color .15s, box-shadow .15s, transform .15s; }
+        .sc-card.can { cursor: pointer; }
+        .sc-card.can:hover { box-shadow: 0 8px 20px -12px rgba(16,24,40,.28); transform: translateY(-1px); }
+        .sc-card.on { border-color: var(--cc); box-shadow: 0 0 0 3px color-mix(in srgb, var(--cc) 16%, white), 0 8px 20px -12px rgba(16,24,40,.3); background: color-mix(in srgb, var(--cc) 4%, white); }
+        .sc-top { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
+        .sc-name { font-weight: 800; font-size: 1rem; color: var(--cc); letter-spacing: -.01em; }
+        .sc-tick { margin-left: auto; width: 20px; height: 20px; border-radius: 50%; border: 1.5px solid #d0d5dd; display: inline-flex; align-items: center; justify-content: center; color: transparent; background: #fff; flex: none; }
+        .sc-card.on .sc-tick { background: var(--cc); border-color: var(--cc); color: #fff; }
+        .sc-card input[type=radio] { position: absolute; opacity: 0; pointer-events: none; }
+        .sc-card input[type=radio]:focus-visible ~ .sc-top .sc-tick { box-shadow: 0 0 0 3px rgba(52,64,84,.25); }
+        .sc-feat { font-size: .74rem; color: #344054; line-height: 1.3; }
+        .sc-line { display: flex; gap: 6px; padding: 3px 0; border-top: 1px solid #f2f4f7; }
+        .sc-line:first-child { border-top: 0; }
+        .sc-line strong { color: #101828; }
+        .sc-ic { flex: none; margin-top: 2px; color: #98a2b3; }
+        .sc-more { font-size: .72rem; color: #98a2b3; font-style: italic; padding-top: 3px; }
+        .sc-pane { background: #fff; border: 1px solid #e4e7ec; border-radius: 12px; padding: 10px 14px; height: 100%; box-shadow: 0 1px 2px rgba(16,24,40,.04); }
+        .sc-pane h6 { font-size: .68rem; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; color: #667085; margin: 0 0 6px; }
+        .sc-pane .form-control { font-size: .88rem; border: 1px solid #d0d5dd; border-radius: 8px; box-shadow: 0 1px 2px rgba(16,24,40,.04); }
+        .sc-pane .form-control:focus { border-color: #344054; box-shadow: 0 0 0 4px rgba(52,64,84,.1); }
+        .sc-note { display: flex; align-items: center; gap: 8px; margin: 8px 0; padding: 6px 12px; border-radius: 10px; background: #fffaeb; border: 1px solid #fedf89; color: #93370d; font-size: .8rem; }
+        .sc-ok { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; padding: 6px 12px; border-radius: 10px; background: #ecfdf3; border: 1px solid #abefc6; color: #067647; font-size: .8rem; }
+        .sc-pend { margin-left: auto; font-size: .68rem; font-weight: 700; padding: 2px 8px; border-radius: 999px; background: #fffaeb; color: #b54708; border: 1px solid #fedf89; white-space: nowrap; }
+      `}</style>
+
+      <div className="sc-head">
+        <span className="sc-bub"><Icon icon="mdi:shield-star-outline" width="17" height="17" /></span>
+        <div className="lh-sm"><b>Customer Category</b><small>Select the package for this customer. HR D. approves it.</small></div>
+      </div>
 
       {locked && (
-        <Alert variant="success" className="py-2 small">
-          <Icon icon="mdi:check-decagram-outline" width="18" height="18" /> This customer&apos;s category has already
-          been approved by <strong>HR D.</strong> and cannot be changed.
-        </Alert>
+        <div className="sc-ok">
+          <Icon icon="mdi:check-decagram-outline" width="18" height="18" />
+          <span>This customer&apos;s category has already been approved by <strong>HR D.</strong> and cannot be changed.</span>
+        </div>
       )}
 
       {isLoading && (
@@ -110,40 +144,28 @@ export default function StageTwoCategory() {
         </Alert>
       )}
 
-      <Row>
+      <Row className="g-2">
         {visibleCategories.map((cat) => {
           const key = cat.name.toUpperCase(); // BLUE, SILVER, GOLD, PLATINUM (value saved in the form)
           const color = colorFromName(cat.name);
           const isSelected = selected === key;
 
           return (
-            <Col md="6" key={cat.id} className="mb-3">
-              <label
-                className="d-block h-100 rounded p-3"
-                style={{
-                  cursor: locked ? "default" : "pointer",
-                  border: `2px solid ${isSelected ? color : "#e2e8f0"}`,
-                  backgroundColor: isSelected ? `color-mix(in srgb, ${color} 8%, white)` : "#fff",
-                  transition: "all 0.2s ease",
-                }}
-              >
-                <div className="d-flex align-items-center gap-2 mb-2">
+            <Col xs={12} md={6} xl={locked ? 12 : 3} key={cat.id}>
+              <label className={`sc-card ${locked ? "" : "can"} ${isSelected ? "on" : ""}`} style={{ "--cc": color }}>
+                {!locked && <input type="radio" value={key} checked={isSelected} {...register("category")} />}
+                <div className="sc-top">
+                  <strong className="sc-name">{cat.name}</strong>
+                  {isSelected && isPendingFromDb && <span className="sc-pend">Pending HR D. approval</span>}
                   {locked ? (
-                    <Badge bg="success" className="d-inline-flex align-items-center gap-1">
+                    <Badge bg="success" className="ms-auto d-inline-flex align-items-center gap-1">
                       <Icon icon="mdi:check" width="14" height="14" /> Approved
                     </Badge>
                   ) : (
-                    <input type="radio" value={key} checked={isSelected} {...register("category")} />
-                  )}
-                  <strong style={{ color, fontSize: "1.1rem" }}>{cat.name}</strong>
-                  {isSelected && isPendingFromDb && (
-                    <Badge bg="warning" text="dark" className="ms-auto">
-                      Pending HR D. approval
-                    </Badge>
+                    <span className="sc-tick" style={isSelected && isPendingFromDb ? { marginLeft: 0 } : undefined}><Icon icon="mdi:check" width="14" height="14" /></span>
                   )}
                 </div>
-
-                <div className="small">
+                <div className="sc-feat">
                   {cat.features.map((line, i) => (
                     <FeatureLine key={i} line={line} />
                   ))}
@@ -154,44 +176,55 @@ export default function StageTwoCategory() {
         })}
       </Row>
 
-      {errors.category && <p className="text-danger">{errors.category.message}</p>}
+      {errors.category && <p className="text-danger small mt-1 mb-0">{errors.category.message}</p>}
 
       {needsApproval && (
-        <Alert variant="warning">
-          The selected category will be sent to <strong>HR D.</strong> as <strong>Pending Approval</strong>.
-        </Alert>
-      )}
-
-      {!locked && (
-        <Row>
-          <Col md="12" className="mb-2">
-            <FormLabel className="col-form-label text-start">HR D. Remarks</FormLabel>
-            <FormControl
-              as="textarea"
-              rows={2}
-              {...register("hrRemarks")}
-              placeholder="Reason for category selection / switch (optional)"
-            />
-          </Col>
-        </Row>
-      )}
-
-      <h6 className="fw-bold text-primary mt-3 mb-2">Additional Benefits</h6>
-      {fields.map((field, index) => (
-        <div key={field.id} className="d-flex gap-2 mb-2">
-          <FormControl
-            type="text"
-            {...register(`extraBenefits.${index}.text`)}
-            placeholder="Describe the extra benefit"
-          />
-          <Button variant="outline-danger" onClick={() => remove(index)}>
-            <Icon icon="mdi:delete-outline" width="18" height="18" />
-          </Button>
+        <div className="sc-note">
+          <Icon icon="mdi:clock-alert-outline" width="18" height="18" />
+          <span>The selected category will be sent to <strong>HR D.</strong> as <strong>Pending Approval</strong>.</span>
         </div>
-      ))}
-      <Button variant="outline-primary" size="sm" onClick={() => append({ text: "" })}>
-        <Icon icon="mdi:plus" width="18" height="18" /> Add Benefit
-      </Button>
+      )}
+
+      <Row className="g-2 mt-0">
+        {!locked && (
+          <Col md={6}>
+            <div className="sc-pane">
+              <h6>HR D. Remarks</h6>
+              <FormControl
+                as="textarea"
+                rows={2}
+                style={{ resize: "none" }}
+                {...register("hrRemarks")}
+                placeholder="Reason for category selection / switch (optional)"
+              />
+            </div>
+          </Col>
+        )}
+        <Col md={locked ? 12 : 6}>
+          <div className="sc-pane">
+            <div className="d-flex align-items-center justify-content-between">
+              <h6 className="mb-0">Additional Benefits</h6>
+              <Button variant="outline-dark" size="sm" className="py-0 px-2" style={{ borderRadius: 8, fontSize: ".78rem" }} onClick={() => append({ text: "" })}>
+                <Icon icon="mdi:plus" width="16" height="16" /> Add Benefit
+              </Button>
+            </div>
+            {fields.length === 0 && <div className="text-muted mt-1" style={{ fontSize: ".78rem" }}>No extra benefits added.</div>}
+            {fields.map((field, index) => (
+              <div key={field.id} className="d-flex gap-2 mt-2">
+                <FormControl
+                  size="sm"
+                  type="text"
+                  {...register(`extraBenefits.${index}.text`)}
+                  placeholder="Describe the extra benefit"
+                />
+                <Button variant="outline-secondary" size="sm" style={{ borderRadius: 8 }} onClick={() => remove(index)} aria-label="Remove benefit">
+                  <Icon icon="mdi:delete-outline" width="16" height="16" />
+                </Button>
+              </div>
+            ))}
+          </div>
+        </Col>
+      </Row>
     </>
   );
 }

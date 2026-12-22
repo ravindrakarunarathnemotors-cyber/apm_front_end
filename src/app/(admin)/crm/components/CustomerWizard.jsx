@@ -341,13 +341,13 @@ export default function CustomerWizard({ onDone, showHeader = true }) {
   };
 
   return (
-    <Card className="border-0 shadow-sm cw-card">
-      {showHeader && <Card.Header className="d-flex align-items-center gap-3 py-2 px-3 px-md-4 bg-white" style={{ borderBottom: "1px solid #e5e7eb", paddingRight: 64 }}>
+    <Card className="border-0 cw-card" style={{ background: "#f9fafb", boxShadow: "0 1px 3px rgba(16,24,40,.08)" }}>
+      {showHeader && <Card.Header className="d-flex align-items-center gap-3 py-2 px-3 px-md-4 bg-white" style={{ borderBottom: "1px solid #eaecf0", paddingRight: 64 }}>
         <span className="d-inline-flex align-items-center justify-content-center rounded-3" style={{ width: 34, height: 34, background: "#111827", color: "#fff", boxShadow: "0 6px 14px -6px rgba(17,24,39,.35)" }}>
           <Icon icon="mdi:account-plus-outline" width="20" height="20" />
         </span>
         <div className="lh-sm">
-          <div className="fw-bold" style={{ fontSize: "1rem", color: "#111827" }}>Customer Registration</div>
+          <div className="fw-bold" style={{ fontSize: "1.02rem", color: "#101828", letterSpacing: "-.01em" }}>Customer Registration</div>
           <div style={{ fontSize: ".75rem", color: "#6b7280" }}>Add the customer and vehicle, then start the job or book an appointment</div>
         </div>
       </Card.Header>}
@@ -355,8 +355,9 @@ export default function CustomerWizard({ onDone, showHeader = true }) {
       {/* Stepper + progress bar */}
       <style>{`
         .cw-step { transition: all .3s ease; }
-        .cw-actions { position: sticky; bottom: 0; z-index: 5; background: #fff; }
-        .cw-actions .btn { border-radius: 999px; padding: 0 22px; min-height: 40px; font-weight: 600; font-size: .9rem; display: inline-flex; align-items: center; gap: 6px; border: 0; transition: transform .12s, filter .15s, box-shadow .15s; }
+        .cw-actions { position: sticky; bottom: 0; z-index: 5; background: rgba(255,255,255,.96); backdrop-filter: blur(4px); border-color: #eaecf0 !important; }
+        .cw-card { background: #f9fafb; }
+        .cw-actions .btn { border-radius: 10px; padding: 0 22px; min-height: 40px; font-weight: 600; font-size: .88rem; letter-spacing: .01em; display: inline-flex; align-items: center; gap: 6px; border: 0; transition: transform .12s, filter .15s, box-shadow .15s; }
         .cw-actions .btn:hover:not(:disabled) { transform: translateY(-1px); filter: brightness(1.12); }
         .cw-actions .btn:disabled { opacity: .55; }
         .cw-actions .cw-main { color: #fff; background: #111827; box-shadow: 0 8px 18px -10px rgba(17,24,39,.45); }
@@ -368,7 +369,7 @@ export default function CustomerWizard({ onDone, showHeader = true }) {
           .cw-step-label { display: none; }
         }
       `}</style>
-      <div className="rounded-3 px-3 py-1 mb-2" style={{ background: "#f8fafc", border: "1px solid #e5eaf1" }}>
+      <div className="rounded-3 px-3 py-2 mb-2" style={{ background: "#fff", border: "1px solid #e4e7ec", boxShadow: "0 1px 2px rgba(16,24,40,.04)" }}>
         <div className="d-flex align-items-center overflow-x-auto">
           {stages.map((s, i) => {
             const done = i < step;
@@ -382,15 +383,15 @@ export default function CustomerWizard({ onDone, showHeader = true }) {
                       width: 28, height: 28,
                       color: done || active ? "#fff" : "#94a3b8",
                       background: done ? "#111827" : active ? "#111827" : "#fff",
-                      border: done || active ? "none" : "2px solid #e2e8f0",
+                      border: done || active ? "none" : "1.5px solid #d0d5dd",
                       boxShadow: active ? "0 6px 16px -4px rgba(17,24,39,.35)" : "none",
                     }}
                   >
                     {done ? <Icon icon="material-symbols:check-rounded" width="20" height="20" /> : <Icon icon={s.icon} width="20" height="20" />}
                   </div>
                   <div className="cw-step-label lh-sm">
-                    <div className="text-uppercase" style={{ fontSize: ".62rem", letterSpacing: ".12em", color: "#94a3b8" }}>Stage {i + 1}</div>
-                    <div className={active ? "fw-bold" : "fw-semibold"} style={{ fontSize: ".9rem", color: active ? "#111827" : done ? "#111827" : "#64748b" }}>{s.short}</div>
+                    <div className="text-uppercase" style={{ fontSize: ".6rem", letterSpacing: ".14em", fontWeight: 600, color: "#98a2b3" }}>Stage {i + 1}</div>
+                    <div className={active ? "fw-bold" : "fw-semibold"} style={{ fontSize: ".86rem", color: active ? "#101828" : done ? "#101828" : "#667085" }}>{s.short}</div>
                   </div>
                 </div>
 

@@ -8,7 +8,9 @@ const pushApi = apiSlice.injectEndpoints({
       query: (subscription) => ({ url: `/push/push/subscribe`, method: "POST", body: { subscription } }),
     }),
     // notification history for the top bar bell (job assigned etc.)
-    getMyNotifications: builder.query({ query: (limit = 10) => `/push/my-notifications?limit=${limit}` }),
+    // providesTags "Jobs": when a push arrives (see PushBell / usePushDevice) the "Jobs" tag is invalidated, so the bell list
+    // (and the Jobs Dashboard, where a newly assigned job appears) reload by themselves, no page refresh needed
+    getMyNotifications: builder.query({ query: (limit = 10) => `/push/my-notifications?limit=${limit}`, providesTags: ["Jobs"] }),
     markMyNotificationsRead: builder.mutation({
       query: (body) => ({ url: `/push/my-notifications/read`, method: "POST", body }), // { ids: [..] } or { all: true }
     }),
