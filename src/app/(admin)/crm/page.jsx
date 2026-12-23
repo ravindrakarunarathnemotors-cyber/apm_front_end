@@ -1,15 +1,27 @@
 "use client";
 
 import { useState } from "react";
+import { useRouter } from "next/navigation";
 import { Button } from "react-bootstrap";
 import { Icon } from "@iconify/react";
+import { useGetConsultantsQuery } from "@/store/features/apiSlice";
 import CustomerWizardModal from "./components/CustomerWizardModal";
 import CustomersTable from "./components/CustomersTable";
+
+// Where a consultant goes when he / she closes the Customer Registration window (the Jobs Dashboard page of the app)
+const JOBS_DASHBOARD_URL = "/job-dashboard";
 
 // The CRM page uses the same look as the Job Dashboard: white surfaces, slate text, 1px grey borders, light-grey table header, dark buttons.
 const CrmPage = () => {
   const [showForm, setShowForm] = useState(false);
+  const router = useRouter();
   const [reload, setReload] = useState(0); // bumped after a customer is saved, so the list reloads
+  const [formKey, setFormKey] = useState(0); // consultant: bumped to start a fresh (empty) form
+
+  // A vehicle consultant (the logged-in user is in the consultants list: role 2) does not get the customers table:
+  // the Customer Registration window stays open and the form is reset after every save.
+  const { data: consultants, isLoading: checking } = useGetConsultantsQuery(undefined, { refetchOnMountOrArgChange: true });
+  const isConsultant = Boolean(consultants?.some((c) => c.isMe));
 
   return (
     <div className="crm-page">
@@ -30,18 +42,27 @@ const CrmPage = () => {
             <div className="crm-sub">Registered customers, new jobs and appointments</div>
           </div>
         </div>
-        <Button className="crm-add" onClick={() => setShowForm(true)} aria-haspopup="dialog">
-          <Icon icon="mdi:account-plus-outline" width="20" height="20" />
-          <span className="d-none d-sm-inline">Add Customer / Create Job</span>
-          <span className="d-sm-none">Add Customer</span>
-        </Button>
+        {!isConsultant && !checking && (
+          <Button className="crm-add" onClick={() => setShowForm(true)} aria-haspopup="dialog">
+            <Icon icon="mdi:account-plus-outline" width="20" height="20" />
+            <span className="d-none d-sm-inline">Add Customer / Create Job</span>
+            <span className="d-sm-none">Add Customer</span>
+          </Button>
+        )}
       </div>
 
-      {/* Customer Registration opens in a pop-up; the form is mounted only while it is open, so it starts fresh every time */}
-      <CustomerWizardModal show={showForm} onHide={() => setShowForm(false)} onDone={() => setReload((n) => n + 1)} />
+      {checking ? null : isConsultant ? (
+        // consultant: the registration window is open (closing it goes to the Jobs Dashboard; after a save the form is reset); no customers table
+        <CustomerWizardModal key={formKey} show onHide={() => router.push(JOBS_DASHBOARD_URL)} onDone={() => setFormKey((n) => n + 1)} />
+      ) : (
+        <>
+          {/* Customer Registration opens in a pop-up; the form is mounted only while it is open, so it starts fresh every time */}
+          <CustomerWizardModal show={showForm} onHide={() => setShowForm(false)} onDone={() => setReload((n) => n + 1)} />
 
-      {/* The registered customers */}
-      <CustomersTable key={reload} />
+          {/* The registered customers */}
+          <CustomersTable key={reload} />
+        </>
+      )}
     </div>
   );
 };

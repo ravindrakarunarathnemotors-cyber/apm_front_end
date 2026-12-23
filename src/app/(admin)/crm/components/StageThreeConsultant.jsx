@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useFormContext, useWatch } from "react-hook-form";
 import { Alert, Button, Col, FormControl, InputGroup, Row, Spinner } from "react-bootstrap";
 import { Icon } from "@iconify/react";
@@ -31,8 +31,14 @@ export default function StageThreeConsultant() {
   // Consultants (admin users with role_id = 2) come from the database
   const { data: consultants = [], isLoading, isError, refetch } = useGetConsultantsQuery();
 
+  // A consultant who registers the customer is the consultant of the job: selected automatically and not changeable
+  const me = consultants.find((c) => c.isMe);
+  useEffect(() => {
+    if (me && String(selected) !== String(me.id)) { setValue("consultantId", String(me.id), { shouldValidate: true }); setValue("consultantName", me.name); }
+  }, [me?.id, selected]); // eslint-disable-line react-hooks/exhaustive-deps
+
   const q = search.trim().toLowerCase();
-  const visible = q
+  const visible = me ? [me] : q
     ? consultants.filter((c) => [c.name, c.username, c.mobile].some((v) => String(v ?? "").toLowerCase().includes(q)))
     : consultants;
 
@@ -48,7 +54,7 @@ export default function StageThreeConsultant() {
       )}
 
       {/* Search is only useful when there are many consultants */}
-      {consultants.length > 6 && (
+      {!me && consultants.length > 6 && (
         <InputGroup className="mb-3">
           <InputGroup.Text className="bg-white">
             <Icon icon="mdi:magnify" width="20" height="20" />
@@ -60,6 +66,8 @@ export default function StageThreeConsultant() {
           />
         </InputGroup>
       )}
+
+      {me && <p className="small text-muted mb-2"><Icon icon="mdi:account-lock-outline" width="16" height="16" /> You are the consultant of this {appointmentOnly ? "appointment" : "job"}. It cannot be changed.</p>}
 
       {isLoading && (
         <div className="text-center text-muted py-4">
@@ -89,7 +97,8 @@ export default function StageThreeConsultant() {
               <label
                 className="d-flex align-items-center gap-3 h-100 rounded p-3"
                 style={{
-                  cursor: "pointer",
+                  cursor: me ? "default" : "pointer",
+                  pointerEvents: me ? "none" : "auto",   // the consultant who registers the customer cannot pick another one
                   border: `2px solid ${isSelected ? "#111827" : "#e2e8f0"}`,
                   backgroundColor: isSelected ? "color-mix(in srgb, #111827 8%, white)" : "#fff",
                   transition: "all 0.2s ease",

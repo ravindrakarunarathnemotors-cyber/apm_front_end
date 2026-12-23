@@ -5,7 +5,18 @@ import { Alert, Badge, Button, Form, Modal, Spinner } from "react-bootstrap";
 import { Icon } from "@iconify/react";
 import Swal from "sweetalert2";
 import { useGetDeptTransferQuery, useSaveDeptTransferMutation } from "./deptTransferApi";
-import { useNotifyInvoiceReadyMutation } from "./jobCancelApi"; // push to the Sales Invoice team: "invoice ready"
+import { apiSlice } from "@/store/features/apiSlice";
+
+// Wash, "No transfer": the Sales Invoice team gets "invoice ready" (the job itself is not completed yet)
+const washInvoiceApi = apiSlice.injectEndpoints({
+  endpoints: (builder) => ({
+    notifyWashInvoiceReady: builder.mutation({
+      query: ({ jobId }) => ({ url: `/invoice/jobs/${jobId}/notify-ready`, method: "POST", body: { afterTransfer: true } }),
+    }),
+  }),
+  overrideExisting: false,
+});
+const { useNotifyWashInvoiceReadyMutation } = washInvoiceApi;
 
 // Transfer to other departments (the stage after "Review Team Inspection Sheet"):
 //   "Transfer to other departments" Yes / No (default No). Yes -> ONE department from a dropdown; a new linked job is created there.
@@ -13,7 +24,7 @@ import { useNotifyInvoiceReadyMutation } from "./jobCancelApi"; // push to the S
 export default function DeptTransferModal({ jobId, onHide, onSaved }) {
   const { data, isLoading, isError, error: loadError } = useGetDeptTransferQuery(jobId, { skip: !jobId, refetchOnMountOrArgChange: true });
   const [save, { isLoading: saving }] = useSaveDeptTransferMutation();
-  const [notifyInvoiceReady] = useNotifyInvoiceReadyMutation();
+  const [notifyInvoiceReady] = useNotifyWashInvoiceReadyMutation();
   const [transfer, setTransfer] = useState(false);   // default No
   const [deptId, setDeptId] = useState("");           // the one department (only when Yes)
 
@@ -36,9 +47,11 @@ export default function DeptTransferModal({ jobId, onHide, onSaved }) {
     try {
       const r = await save({ jobId, transfer, departmentId: transfer ? Number(deptId) : undefined }).unwrap();
       if (r.created?.length) await Swal.fire({ title: "Transferred", html: r.created.map((x) => `<b>${x.jobNo}</b>`).join("<br/>"), icon: "success", confirmButtonText: "OK" });
-      // Wash: no other department -> the job ends here, so everybody with the Sales Invoice privilege gets "Job completed · invoice ready" (once per job; a failed push never blocks the stage)
-      if (r.jobEnded) notifyInvoiceReady({ jobId }).unwrap().catch(() => {});
-      onSaved?.({ jobId, stageCompleted: Boolean(r.stageCompleted), created: r.created || [], jobEnded: Boolean(r.jobEnded) });   // jobEnded: this job ended with the transfer (Wash): no next window
+      // Wash and NO transfer: everybody with the Sales Invoice privilege gets "invoice ready" (once per job; a failed push never blocks the stage)
+      const wash = /wash/i.test(job?.departmentName || "");
+      if (wash && !transfer && r.stageCompleted) notifyInvoiceReady({ jobId }).unwrap().catch(() => {});
+      // Wash: the next stage is NOT opened by itself (noAutoNext)
+      onSaved?.({ jobId, stageCompleted: Boolean(r.stageCompleted), created: r.created || [], jobEnded: Boolean(r.jobEnded), noAutoNext: wash });   // jobEnded: this job ended with the transfer (Wash): no next window
       onHide();
     } catch (ex) { fail(ex?.data?.message || "Could not save."); }
   };

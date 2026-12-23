@@ -8,6 +8,7 @@ import { Alert, Button, FormControl, Spinner, Table } from "react-bootstrap";
 import { Icon } from "@iconify/react";
 import Swal from "sweetalert2";
 import { useCloseDayMutation, useGetDayCloseHistoryQuery, useGetDayCloseQuery, useReopenDayMutation } from "./salesReportApi";
+import { useGetBankAccountOptionsQuery } from "../crm/components/bankAccountApi";   // the accounts of Finance > Bank Accounts (same import as the Cheque Register page)
 
 const money = (n) => Number(n || 0).toLocaleString("en-LK", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const ymd = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;   // local date (not UTC)
@@ -23,19 +24,29 @@ export default function DayClose() {
   const [reopenDay] = useReopenDayMutation();
   const [opening, setOpening] = useState("");
   const [counted, setCounted] = useState("");
+  const blankRow = () => ({ acc: "", to: "", amount: "" });   // acc: "" = not chosen, an account id, or "OTHER" (typed in "to")
+  const [rows, setRows] = useState([blankRow()]);              // the cash taken out of the drawer: one row per account
+  const setRow = (i, patch) => setRows((rs) => rs.map((x, k) => (k === i ? { ...x, ...patch } : x)));
+  const { data: accounts = [] } = useGetBankAccountOptionsQuery();
   const [note, setNote] = useState("");
   // every time another day (or a fresh record) is loaded, the inputs start from it
   useEffect(() => {
     if (!data) return;
     setOpening(String(data.cash.opening ?? 0));
     setCounted(data.close ? String(data.close.counted) : "");
+    const sp = data.close && Array.isArray(data.close.movedSplit) && data.close.movedSplit.length ? data.close.movedSplit : data.close && data.close.moved > 0 ? [{ accountId: data.close.movedAccountId, to: data.close.movedTo, amount: data.close.moved }] : [];
+    setRows(sp.length ? sp.map((x) => ({ acc: x.accountId ? String(x.accountId) : "OTHER", to: x.to || "", amount: String(x.amount) })) : [blankRow()]);
     setNote(data.close ? data.close.note : "");
   }, [data?.date, data?.close?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const closed = data?.close;
   const r2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
   const open = r2(opening);
-  const expected = data ? r2(open + data.cash.received - data.cash.refunded) : 0;
+  const used = rows.filter((x) => Number(x.amount) > 0);
+  const movedAmt = closed ? r2(closed.moved) : r2(used.reduce((a, x) => a + Number(x.amount), 0));   // cash taken out of the drawer at the end of the day (banked / given to the owner)
+  const destOf = (x) => (x.acc && x.acc !== "OTHER" ? accounts.find((a) => String(a.id) === x.acc)?.label || "" : x.to.trim());
+  const inDrawer = data ? r2(open + data.cash.received - data.cash.refunded) : 0;
+  const expected = data ? r2(inDrawer - movedAmt) : 0;
   const hasCount = String(counted).trim() !== "" && !Number.isNaN(Number(counted));
   const diff = hasCount ? r2(Number(counted) - expected) : 0;
   const tone = !hasCount ? "#64748b" : Math.abs(diff) < 0.005 ? "#15803d" : diff < 0 ? "#b91c1c" : "#b45309";
@@ -44,10 +55,13 @@ export default function DayClose() {
 
   const submit = async () => {
     if (!hasCount || Number(counted) < 0) return fail({}, "Enter the cash you counted.");
+    if (used.some((x) => !x.acc)) return fail({}, "Select the account for every amount moved out (or choose Other).");
+    if (used.some((x) => x.acc === "OTHER" && !x.to.trim())) return fail({}, "Write where the cash was moved to.");
+    if (movedAmt > inDrawer + 0.004) return fail({}, `The cash moved out (Rs. ${money(movedAmt)}) is more than the cash that was in the drawer (Rs. ${money(inDrawer)}).`);
     if (Math.abs(diff) >= 0.005 && !note.trim()) return fail({}, `The counted cash is ${diff < 0 ? "short" : "over"} by Rs. ${money(Math.abs(diff))}. Write a note (what happened).`);
-    const ok = await Swal.fire({ title: `Close ${longDay(date)}?`, html: `Expected <b>Rs. ${money(expected)}</b><br/>Counted <b>Rs. ${money(counted)}</b><br/><span style="color:${tone}">${toneText}</span>`, icon: "question", showCancelButton: true, confirmButtonText: "Close the day", confirmButtonColor: "#111" });
+    const ok = await Swal.fire({ title: `Close ${longDay(date)}?`, html: `${used.map((x) => `Moved out <b>Rs. ${money(x.amount)}</b> to ${destOf(x).replace(/[<>&]/g, "")}<br/>`).join("")}Expected <b>Rs. ${money(expected)}</b><br/>Counted <b>Rs. ${money(counted)}</b><br/><span style="color:${tone}">${toneText}</span>`, icon: "question", showCancelButton: true, confirmButtonText: "Close the day", confirmButtonColor: "#111" });
     if (!ok.isConfirmed) return;
-    try { await closeDay({ date, openingCash: open, countedCash: Number(counted), note: note.trim() || undefined }).unwrap(); }
+    try { await closeDay({ date, openingCash: open, countedCash: Number(counted), moves: used.map((x) => ({ amount: Number(x.amount), accountId: x.acc && x.acc !== "OTHER" ? Number(x.acc) : undefined, to: x.acc === "OTHER" ? x.to.trim() : undefined })), note: note.trim() || undefined }).unwrap(); }
     catch (ex) { fail(ex, "Could not close the day."); }
   };
   const reopen = async () => {
@@ -115,7 +129,18 @@ export default function DayClose() {
                   <Table size="sm" className="align-middle mb-0 dc-table">
                     <thead><tr><th>Method</th><th className="text-end">Payments</th><th className="text-end">Received</th><th className="text-end">Given back</th><th className="text-end">Net</th></tr></thead>
                     <tbody>
-                      {data.methods.map((m) => <tr key={m.method}><td>{METHOD[m.method] || m.method}</td><td className="text-end">{m.n}</td><td className="text-end text-success">{money(m.received)}</td><td className="text-end text-danger">{m.refunded > 0 ? money(m.refunded) : "-"}</td><td className="text-end fw-semibold">{money(m.received - m.refunded)}</td></tr>)}
+                      {data.methods.map((m) => {
+                        const accs = (data.byAccount || []).filter((x) => x.method === m.method);
+                        return [
+                          <tr key={m.method}><td>{METHOD[m.method] || m.method}</td><td className="text-end">{m.n}</td><td className="text-end text-success">{money(m.received)}</td><td className="text-end text-danger">{m.refunded > 0 ? money(m.refunded) : "-"}</td><td className="text-end fw-semibold">{money(m.received - m.refunded)}</td></tr>,
+                          ...accs.map((x, i) => (
+                            <tr key={`${m.method}-${x.accountId ?? "none"}-${i}`} className="text-muted" style={{ fontSize: ".82rem" }}>
+                              <td style={{ paddingLeft: 22 }}><Icon icon="mdi:subdirectory-arrow-right" width="14" height="14" /> {x.accountId ? <>{x.label}{x.kind === "CASH" ? " (cash)" : ""}</> : <span title={m.method === "CHEQUE" ? "A cheque is put in an account when it is cleared" : "No account was chosen for this payment"}>Not put in an account</span>}</td>
+                              <td className="text-end">{x.n}</td><td className="text-end">{money(x.amount)}</td><td /><td />
+                            </tr>
+                          )),
+                        ];
+                      })}
                       <tr className="fw-bold"><td>Total</td><td /><td className="text-end">{money(data.received)}</td><td className="text-end">{data.refunded > 0 ? money(data.refunded) : "-"}</td><td className="text-end">{money(data.received - data.refunded)}</td></tr>
                     </tbody>
                   </Table>
@@ -139,11 +164,12 @@ export default function DayClose() {
                 <h6><Icon icon="mdi:history" width="18" height="18" /> Closed days</h6>
                 {history.length === 0 ? <div className="text-muted small py-2">No day has been closed yet.</div> : (
                   <Table size="sm" className="align-middle mb-0 dc-table dc-hist">
-                    <thead><tr><th>Date</th><th className="text-end">Expected</th><th className="text-end">Counted</th><th className="text-end">Difference</th><th>By</th><th /></tr></thead>
+                    <thead><tr><th>Date</th><th className="text-end">Moved out</th><th className="text-end">Expected</th><th className="text-end">Counted</th><th className="text-end">Difference</th><th>By</th><th /></tr></thead>
                     <tbody>
                       {history.map((h) => (
                         <tr key={h.id} onClick={() => setDate(h.date)} title={h.reopenReason ? `Reopened: ${h.reopenReason}` : h.note}>
                           <td>{new Date(`${h.date}T00:00:00`).toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" })}</td>
+                          <td className="text-end" title={h.movedTo || undefined}>{h.moved > 0 ? money(h.moved) : "-"}</td>
                           <td className="text-end">{money(h.expected)}</td><td className="text-end">{money(h.counted)}</td>
                           <td className="text-end fw-semibold" style={{ color: Math.abs(h.difference) < 0.005 ? "#15803d" : h.difference < 0 ? "#b91c1c" : "#b45309" }}>{Math.abs(h.difference) < 0.005 ? "0.00" : money(h.difference)}</td>
                           <td>{h.closedBy || "-"}</td><td>{!h.isActive && <span className="dc-pill warn">Reopened</span>}</td>
@@ -162,6 +188,28 @@ export default function DayClose() {
                   <input className="dc-in" type="number" min="0" step="0.01" value={opening} disabled={Boolean(closed)} onChange={(e) => setOpening(e.target.value)} aria-label="Opening cash" /></div>
                 <div className="dc-line"><span>+ Cash received</span><span>{money(data.cash.received)}</span></div>
                 <div className="dc-line"><span>- Cash given back</span><span>{money(data.cash.refunded)}</span></div>
+                <div className="dc-line"><span>- Cash moved out (banked / taken)</span><span>{money(movedAmt)}</span></div>
+                {closed
+                  ? (rows.filter((x) => Number(x.amount) > 0).map((x, i) => <div key={i} className="dc-line" style={{ paddingLeft: 12 }}><span>{destOf(x) || "-"}</span><span>{money(x.amount)}</span></div>))
+                  : (
+                    <div style={{ background: "rgba(255,255,255,.07)", borderRadius: 10, padding: "8px 10px", margin: "2px 0 4px" }}>
+                      {rows.map((x, i) => (
+                        <div key={i} style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr) 92px 22px", gap: 6, marginBottom: 6 }}>
+                          <div style={{ minWidth: 0 }}>
+                            <select className="dc-in" style={{ width: "100%", textAlign: "left" }} value={x.acc} onChange={(e) => setRow(i, { acc: e.target.value })} aria-label="Account the cash was moved to">
+                              <option value="">Select the account</option>
+                              {accounts.map((a) => <option key={a.id} value={String(a.id)}>{a.label}{a.kind === "CASH" ? " (cash)" : ""}</option>)}
+                              <option value="OTHER">Other (write below)</option>
+                            </select>
+                            {x.acc === "OTHER" && <input className="dc-in" style={{ width: "100%", textAlign: "left", marginTop: 4 }} type="text" maxLength={120} value={x.to} onChange={(e) => setRow(i, { to: e.target.value })} placeholder="Owner / person / other" aria-label="Cash moved to" />}
+                          </div>
+                          <input className="dc-in" style={{ width: "100%" }} type="number" min="0" step="0.01" value={x.amount} onChange={(e) => setRow(i, { amount: e.target.value })} placeholder="0.00" aria-label="Amount moved" />
+                          {rows.length > 1 ? <button type="button" onClick={() => setRows((rs) => rs.filter((_, k) => k !== i))} aria-label="Remove" style={{ border: 0, background: "transparent", color: "#cbd5e1", cursor: "pointer", padding: 0 }}>✕</button> : <span />}
+                        </div>
+                      ))}
+                      <button type="button" onClick={() => setRows((rs) => [...rs, blankRow()])} disabled={rows.length >= 10} style={{ border: 0, background: "transparent", color: "#e2e8f0", fontSize: ".8rem", cursor: "pointer", padding: 0, textDecoration: "underline" }}>+ Add another account</button>
+                    </div>
+                  )}
                 <div className="dc-line big"><span>Expected cash</span><span>Rs. {money(expected)}</span></div>
 
                 <div className="cap" style={{ marginTop: 14 }}><label htmlFor="dc-counted" style={{ margin: 0 }}>Counted cash</label></div>
