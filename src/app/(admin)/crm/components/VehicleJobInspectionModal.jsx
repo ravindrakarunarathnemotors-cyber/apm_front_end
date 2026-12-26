@@ -1039,7 +1039,7 @@ export default function VehicleJobInspectionModal({ jobId, onHide, onSaved }) {
 
             <div className="vj-pane" style={{ display: curTab === "repair" ? "block" : "none" }}>
             {/* Labour types */}
-            <Card optional title="Select type of labour" icon="mdi:wrench-cog-outline" done={tickedCount > 0} summary={`${shownGroups.length} type(s) · ${tickedCount} child type(s) ticked`} hint={shownGroups.length ? "The types from the complaint are selected for you. Tick the child types that apply: each one is added to the Labour list with its price." : undefined}>
+            <Card optional title="Select type of labour" icon="mdi:wrench-cog-outline" done={tickedCount > 0}>
               {shownGroups.length > 0 ? (
                 shownGroups.map((g) => (
                   <div key={g.parent} className="border rounded-3 mb-2 overflow-hidden">
@@ -1069,7 +1069,7 @@ export default function VehicleJobInspectionModal({ jobId, onHide, onSaved }) {
                           )}
                           {g.children.length > 0 && showAll && (
                             <>
-                              {ticked.length === 0 && <div className="small text-muted mb-2">Tick the child types that apply. Each one is added to the Labour list.</div>}
+                              
                               {g.children.length > 8 && (
                                 <FormControl size="sm" className="mb-2" placeholder={`Search in ${g.parent}…`} value={childQ[g.parent] || ""} onChange={(e) => setChildQ((m) => ({ ...m, [g.parent]: e.target.value }))} aria-label={`Search ${g.parent} child types`} />
                               )}
@@ -1123,7 +1123,7 @@ export default function VehicleJobInspectionModal({ jobId, onHide, onSaved }) {
                 };
                 return (
                   <div className="vj-addt">
-                    <div className="vj-addt-h"><span className="vj-addt-ic"><Icon icon="mdi:plus" width="20" height="20" /></span><div><b>Add another labour type</b><small>Search the labour types of any department. Click one to add it. A child type you find is ticked for you.</small></div></div>
+                    <div className="vj-addt-h"><span className="vj-addt-ic"><Icon icon="mdi:plus" width="20" height="20" /></span><div><b>Add another labour type</b></div></div>
                     <div className="vj-sg">
                       <span className="vj-sg-ic" onMouseDown={(e) => { e.preventDefault(); document.getElementById("vj-rt-search")?.focus(); }}><Icon icon="mdi:magnify" width="22" height="22" /></span>
                       <FormControl

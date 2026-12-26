@@ -310,7 +310,7 @@ export default function SparePartsSections({ jobId, readOnly: lockedByParent, ma
                         <Icon icon={showManual ? "mdi:close" : "mdi:pencil-plus-outline"} width="16" height="16" /> {showManual ? "Hide manual form" : "Add item manually"}
                       </Button>
                     </div>
-                    <p className="sp-add-s">Search the item master and click an item to add it. If the stock is not available, update the price manually. Can't find it? Use "Add item manually".</p>
+                    
                     <ItemSearch onAdd={addFromCatalog} disabled={adding} />
                   </div>
                 )}
