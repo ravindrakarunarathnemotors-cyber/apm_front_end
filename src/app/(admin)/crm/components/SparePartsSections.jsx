@@ -19,7 +19,7 @@ import { useSearchSpareLimitedQuery } from "./sparePartsSearchApi";
 import { useSetPartWarrantyMutation, useSetPartLineMarkupMutation } from "./inspectionQtyApi";
 
 // Spare Part Review & Order (all departments that use it)
-// Props: jobId, readOnly?
+// Props: jobId, readOnly?, section? ("parts" | "quotes" | "all": the other part stays mounted but hidden, so the typed text is kept)
 const UPLOAD_URL = `${process.env.NEXT_PUBLIC_BASE_URL}/file/upload`;
 const URL_FIX = ["https://i4i4.fra.idrivee2-52.com", "https://d8y1.c2.e2-9.dev"];
 const letter = (n) => String.fromCharCode(97 + (n % 26));
@@ -37,6 +37,7 @@ function ItemSearch({ onAdd, disabled }) {
   const [dq, setDq] = useState("");
   const [limit, setLimit] = useState(TYPED_ROWS);
   const [added, setAdded] = useState(null);   // id of the part just added (shows a tick for a moment)
+  const inputRef = useRef(null);
   useEffect(() => { const t = setTimeout(() => setDq(q.trim()), 300); return () => clearTimeout(t); }, [q]);
   useEffect(() => { setLimit(TYPED_ROWS); }, [dq]);
   const typed = dq.length > 0;
@@ -51,12 +52,23 @@ function ItemSearch({ onAdd, disabled }) {
   };
   return (
     <div className="mb-2">
-      <style>{`.is-search-ph::placeholder{color:#6b7280 !important;opacity:1 !important;font-style:normal}`}</style>
-      <div className="input-group">
-        <span className="input-group-text bg-white"><Icon icon="mdi:magnify" width="20" height="20" /></span>
-        <FormControl className="is-search-ph" autoComplete="off" disabled={disabled} placeholder="Type item name, SKU, part no, OEM no, barcode or brand to search..." value={q} onChange={(e) => setQ(e.target.value)} />
-        {q && <Button variant="outline-secondary" aria-label="Clear" onClick={() => setQ("")}><Icon icon="mdi:close" width="18" height="18" /></Button>}
-        {isFetching && <span className="input-group-text bg-white"><Spinner size="sm" /></span>}
+      <style>{`
+        .is-search-ph::placeholder{color:#6b7280 !important;opacity:1 !important;font-style:normal}
+        .is-group { display: flex; align-items: stretch; background: #fff; border: 2px solid #ced4da; border-radius: 12px; overflow: hidden; transition: border-color .15s, box-shadow .15s; }
+        .sp-add .is-group { border-color: #94a3b8; }
+        .is-group:focus-within { border-color: #8f0b0b !important; box-shadow: 0 0 0 4px rgba(143,11,11,.15); }
+        .is-group > * { border: 0 !important; border-radius: 0 !important; box-shadow: none !important; background: #fff; min-height: 50px; display: flex; align-items: center; }
+        .is-group .is-ic { padding: 0 8px 0 14px; color: #8f0b0b; cursor: text; }
+        .is-group .form-control { flex: 1 1 auto; min-width: 0; font-size: 1rem; padding-left: 4px; }
+        .is-group .btn { padding: 0 14px; color: #6b7280; }
+        .is-group .btn:hover { color: #8f0b0b; background: #fdf2f2; }
+        .is-group .is-spin { padding: 0 14px; }
+      `}</style>
+      <div className="is-group">
+        <span className="is-ic" onMouseDown={(e) => { e.preventDefault(); inputRef.current?.focus(); }}><Icon icon="mdi:magnify" width="22" height="22" /></span>
+        <FormControl ref={inputRef} className="is-search-ph" autoComplete="off" disabled={disabled} placeholder="Type item name, SKU, part no, OEM no, barcode or brand to search..." value={q} onChange={(e) => setQ(e.target.value)} />
+        {q && <Button variant="light" aria-label="Clear" onMouseDown={(e) => e.preventDefault()} onClick={() => { setQ(""); inputRef.current?.focus(); }}><Icon icon="mdi:close" width="18" height="18" /></Button>}
+        {isFetching && <span className="is-spin"><Spinner size="sm" /></span>}
       </div>
       {typed && (
         <div className="border rounded-3 mt-1 bg-white overflow-hidden shadow-sm" style={{ maxHeight: 300, overflowY: "auto" }}>
@@ -94,31 +106,26 @@ function ItemSearch({ onAdd, disabled }) {
   );
 }
 
-// One collapsible section: coloured icon, title, a short summary and a done tick. Click the header to open / close.
+// One section card (same look as the Vehicle Job Inspection tabs): icon badge, title, hint / summary and a done tick.
 // A card without children (the Total card) is just a header.
-function Card({ title, hint, right, children, icon = "mdi:clipboard-text-outline", color: _sectionColor, summary, done, defaultOpen = true, anchor }) {
-  const [open, setOpen] = useState(defaultOpen);
+function Card({ title, hint, right, children, icon = "mdi:clipboard-text-outline", summary, done, anchor, optional }) {
   const hasBody = children !== undefined && children !== null;
   return (
     <div data-vj={anchor} className="vj-card">
-      <div className="vj-card-h" role={hasBody ? "button" : undefined} aria-expanded={hasBody ? open : undefined} onClick={hasBody ? () => setOpen(!open) : undefined}>
-        <span className="vj-ico"><Icon icon={icon} width="20" height="20" /></span>
+      <div className="vj-card-h">
+        <span className="vj-ico"><Icon icon={icon} width="18" height="18" /></span>
         <div className="me-auto" style={{ minWidth: 150 }}>
           <div className="vj-card-t">
             {title}
+            {optional && <span className="vj-opt">Optional</span>}
             {done === true && <Icon icon="mdi:check-circle" width="18" height="18" className="text-success" />}
           </div>
-          {hint && (open || !hasBody) && <div className="vj-card-s">{hint}</div>}
-          {summary ? <div className="vj-card-s">{summary}</div> : null}
+          {hint && <div className="vj-card-s">{hint}</div>}
+          {summary ? <div className="vj-card-s fw-semibold">{summary}</div> : null}
         </div>
-        {right && <div onClick={(e) => e.stopPropagation()}>{right}</div>}
-        {hasBody && <span className="vj-chev"><Icon icon={open ? "mdi:chevron-up" : "mdi:chevron-down"} width="20" height="20" /></span>}
+        {right && <div>{right}</div>}
       </div>
-      {hasBody && (
-        <Collapse in={open}>
-          <div><div className="vj-card-b">{children}</div></div>
-        </Collapse>
-      )}
+      {hasBody && <div className="vj-card-b">{children}</div>}
     </div>
   );
 }
@@ -138,7 +145,7 @@ function ClaimPill({ on, disabled, onChange }) {
 
 // The spare part sections (Spare Parts Requirement, Request quotation from third parties),
 // used inside the Vehicle Job Inspection window so that there is no separate Spare Part Review & Order window.
-export default function SparePartsSections({ jobId, readOnly: lockedByParent, markupPercent = 0, showAdjDetails = false, warrantyOn = false, adjustment = null }) {
+export default function SparePartsSections({ jobId, readOnly: lockedByParent, markupPercent = 0, showAdjDetails = false, warrantyOn = false, adjustment = null, section = "all" }) {
   // price adjustment (markup %) of the job: added to the unit price of EACH part / quotation line
   const pct = Number(markupPercent) || 0;
   // the % is added to the UNIT PRICE of each line, so the line total = qty x (unit price + %)
@@ -264,54 +271,53 @@ export default function SparePartsSections({ jobId, readOnly: lockedByParent, ma
 
   const partsGross = data ? data.items.filter((i) => !claimed(i)).reduce((sum, i) => sum + numOf(i, "qty") * adjUnit(numOf(i, "unitPrice"), i.markupPercent), 0) : 0;
   if (isLoading) return <div className="text-center py-3"><Spinner size="sm" /></div>;
-  if (isError || !data) return null; // department without spare parts
-  // "No spare parts needed": the add-part form, the list, the quotation requests and the send bar are hidden - only this switch stays
-  const noneNeeded = Boolean(data.header.noParts) && data.items.length === 0 && data.quotes.length === 0;
-  if (noneNeeded) {
+  if (isError || !data) {   // a department without spare parts (or a load problem): say why instead of showing a blank tab
     return (
-      <Card title="Spare Parts Requirement" icon="mdi:cog-transfer-outline" color="#ea580c" done summary="No spare parts needed for this job">
-        <div className="d-flex flex-wrap align-items-center gap-3 rounded-3 p-3" style={{ background: "#e8f8ee", border: "1.5px solid #16a34a" }}>
-          <Icon icon="mdi:check-circle" width="32" height="32" style={{ color: "#16a34a", flexShrink: 0 }} />
-          <div className="flex-grow-1" style={{ minWidth: 200 }}>
-            <div className="fw-bold fs-6">No spare parts needed for this job</div>
-            <div className="small text-muted">Nothing to add or send to Inventory.</div>
-          </div>
-          {!readOnly && <Button variant="outline-dark" className="fw-semibold" onClick={() => setHeader({ jobId, noParts: false })}><Icon icon="mdi:plus-circle-outline" width="18" height="18" /> Add spare parts</Button>}
+      <div className="vj-card">
+        <div className="d-flex flex-wrap align-items-center gap-2">
+          <Icon icon="mdi:information-outline" width="22" height="22" style={{ color: "#8f0b0b" }} />
+          <div className="me-auto"><b>{loadError?.data?.message || "Could not load the spare parts."}</b><div className="small text-muted">{loadError?.status ? `Server answer: ${loadError.status}` : "Check the connection and try again."}</div></div>
+          <Button size="sm" variant="outline-secondary" onClick={refetch}><Icon icon="mdi:refresh" width="16" height="16" /> Try again</Button>
         </div>
-      </Card>
+      </div>
     );
   }
   return (
     <>
+              <div style={{ display: section === "quotes" ? "none" : "block" }}>
               {/* Requirement list */}
-              <Card title="Spare Parts Requirement" icon="mdi:cog-transfer-outline" color="#ea580c" done={data.items.length > 0} summary={`${data.items.length} part(s) · ${money(partsGross)}${pct > 0 ? ` (incl. +${pct}%)` : ""}`} hint="Search the item master and click a part to add it. If the stock is not available, update the price manually."
-                right={<span className="badge text-bg-dark fs-6 fw-semibold">{money(partsGross)}</span>}>
-                {data.items.length === 0 && (
-                  <>
-                  {!readOnly && (
-                    <Button variant="outline-dark" className="w-100 mb-3 py-2 fw-semibold d-flex align-items-center justify-content-center gap-2" style={{ borderWidth: 1.5, borderRadius: 12 }} onClick={() => setHeader({ jobId, noParts: true })}>
-                      <Icon icon="mdi:package-variant-closed-remove" width="22" height="22" /> No spare parts needed for this job
-                    </Button>
-                  )}
-                  {readOnly && Boolean(data.header.noParts) && <div className="mb-3 fw-semibold"><Icon icon="mdi:check-circle" width="20" height="20" style={{ color: "#16a34a" }} /> No spare parts needed for this job</div>}
-                  </>
-                )}
+              <Card optional title="Spare Parts Requirement" icon="mdi:cog-transfer-outline" color="#ea580c" done={data.items.length > 0} summary={`${data.items.length} part(s) · ${money(partsGross)}${pct > 0 ? ` (incl. +${pct}%)` : ""}`} 
+                right={<span className="sp-total"><small>Total</small><b>{money(partsGross)}</b></span>}>
+                <style>{`
+                  .sp-total { display: inline-flex; flex-direction: column; align-items: flex-end; line-height: 1.15; padding: 6px 14px; border-radius: 12px; background: #8f0b0b; color: #fff; }
+                  .sp-total small { font-size: .66rem; letter-spacing: .1em; text-transform: uppercase; opacity: .8; font-weight: 700; }
+                  .sp-total b { font-size: 1.05rem; font-variant-numeric: tabular-nums; }
+                  .sp-add { background: #eef2f7; border: 1.5px solid #cbd5e1; border-radius: 14px; padding: 16px; margin-bottom: 16px; }
+                  .sp-add-h { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 4px; }
+                  .sp-add-ic { width: 34px; height: 34px; border-radius: 10px; background: #8f0b0b; color: #fff; display: grid; place-items: center; flex: none; }
+                  .sp-add-t { font-weight: 700; font-size: 1.05rem; color: #1f2937; }
+                  .sp-add-s { color: #4b5563; font-size: .86rem; margin: 0 0 12px 44px; }
+                  .sp-empty { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 22px 12px; color: #9ca3af; text-align: center; }
+                  .sp-empty b { color: #6b7280; font-size: .95rem; } .sp-empty span { font-size: .82rem; }
+                  @media (max-width: 575.98px) { .sp-add { padding: 12px; } .sp-add-s { margin-left: 0; } }
+                `}</style>
                 {!readOnly && (
-                  <div className="rounded-3 p-3 mb-3" style={{ background: "#f4f5f7", border: "1px solid #e5e7eb" }}>
-                    <div className="d-flex align-items-center justify-content-between flex-wrap gap-2 mb-2">
-                      <div className="fw-semibold d-flex align-items-center gap-2"><Icon icon="mdi:plus-circle-outline" width="20" height="20" style={{ color: "#111827" }} /> Add item</div>
+                  <div className="sp-add">
+                    <div className="sp-add-h">
+                      <span className="sp-add-ic"><Icon icon="mdi:plus" width="22" height="22" /></span>
+                      <span className="sp-add-t me-auto">Add item</span>
                       <Button size="sm" variant={showManual ? "secondary" : "outline-secondary"} onClick={() => setShowManual((v) => !v)}>
                         <Icon icon={showManual ? "mdi:close" : "mdi:pencil-plus-outline"} width="16" height="16" /> {showManual ? "Hide manual form" : "Add item manually"}
                       </Button>
                     </div>
+                    <p className="sp-add-s">Search the item master and click an item to add it. If the stock is not available, update the price manually. Can't find it? Use "Add item manually".</p>
                     <ItemSearch onAdd={addFromCatalog} disabled={adding} />
-                    <div className="small text-muted mt-n2">Search the item master and click an item to add it. Can't find it? Use "Add item manually".</div>
                   </div>
                 )}
                 <Table size="sm" responsive className="align-middle mb-2">
                   <thead><tr><th /><th>Spare part</th><th style={{ width: 130 }}>Brand</th><th>Quality</th><th style={{ width: 70 }}>Qty</th><th className="text-end" style={{ width: 150 }}>Price (Rs.)</th><th className="text-end">Total</th><th /></tr></thead>
                   <tbody>
-                    {data.items.length === 0 && <tr><td colSpan={8} className="small text-muted">No spare parts yet.</td></tr>}
+                    {data.items.length === 0 && <tr><td colSpan={8}><div className="sp-empty"><Icon icon="mdi:cog-transfer-outline" width="30" height="30" /><b>No spare parts added yet</b><span>{readOnly ? "Nothing was recorded." : "Search above and click a part to add it."}</span></div></td></tr>}
                     {data.items.map((i, n) => {
                       const [sv, st] = STOCK_BADGE[i.stockStatus];
                       return (
@@ -381,51 +387,112 @@ export default function SparePartsSections({ jobId, readOnly: lockedByParent, ma
                   </div>
                 )}
               </Card>
+              </div>
 
+              <div style={{ display: section === "parts" ? "none" : "block" }}>
               {/* Third-party quotation */}
-              <Card title="Request quotation from third parties" icon="mdi:storefront-outline" color="#0891b2" done={data.quotes.length > 0} summary={`${data.quotes.length} request(s)`} hint="Item photo + description. It is uploaded to the ERP and Inventory & Spare Parts is notified to answer with a price.">
+              <Card optional title="Request quotation from third parties" icon="mdi:storefront-outline" done={data.quotes.length > 0}
+                hint="Add a photo and a description. It is uploaded to the ERP and Inventory & Spare Parts is notified to answer with a price."
+                right={<span className={`qq-count ${data.quotes.length ? "on" : ""}`}>{data.quotes.length} request{data.quotes.length === 1 ? "" : "s"}</span>}>
+                <style>{`
+                  .qq-count { display: inline-block; padding: 3px 12px; border-radius: 999px; background: #eceff3; color: #4b5563; font-size: .8rem; font-weight: 700; }
+                  .qq-count.on { background: #8f0b0b; color: #fff; }
+                  .qq-form { display: grid; grid-template-columns: 150px minmax(0, 1fr); gap: 16px 20px; padding: 16px; margin-bottom: 14px; background: #f9fafb; border: 1px solid #eceff3; border-radius: 14px; }
+                  .qq-lbl { display: block; font-size: .85rem; font-weight: 600; color: #374151; margin-bottom: 6px; }
+                  .qq-lbl .req { color: #8f0b0b; } .qq-lbl .opt { font-weight: 400; color: #9ca3af; margin-left: 4px; font-size: .78rem; }
+                  .qq-photo { width: 100%; aspect-ratio: 1 / 1; max-height: 150px; border: 1.5px dashed #cbd0d6; border-radius: 12px; background: #fff; color: #6b7280; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; font-size: .8rem; font-weight: 600; text-align: center; padding: 8px; cursor: pointer; overflow: hidden; transition: border-color .15s, color .15s; }
+                  .qq-photo:hover:not(:disabled) { border-color: #8f0b0b; color: #8f0b0b; }
+                  .qq-photo.has { border-style: solid; border-color: #e2e6ea; padding: 0; }
+                  .qq-photo img { width: 100%; height: 100%; object-fit: cover; display: block; }
+                  .qq-link { border: 0; background: transparent; color: #6b7280; font-size: .8rem; font-weight: 600; padding: 6px 0 0; text-decoration: underline; }
+                  .qq-link:hover { color: #8f0b0b; }
+                  .qq-fields { min-width: 0; display: flex; flex-direction: column; gap: 12px; }
+                  .qq-fields textarea.form-control { min-height: 92px; resize: vertical; }
+                  .qq-row2 { display: flex; align-items: flex-end; gap: 12px; }
+                  .qq-qty { width: 120px; flex: none; }
+                  .qq-row2 .btn { min-height: 48px; padding: 0 22px; white-space: nowrap; display: inline-flex; align-items: center; gap: 6px; margin-left: auto; }
+                  .qq-draft { display: flex; align-items: center; gap: 6px; color: #92400e; background: #fffbeb; border: 1px solid #fde68a; border-radius: 10px; padding: 7px 12px; font-size: .82rem; font-weight: 600; }
+                  .qq-empty { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 22px 12px; color: #9ca3af; text-align: center; border: 1.5px dashed #e2e6ea; border-radius: 14px; }
+                  .qq-empty b { color: #6b7280; font-size: .95rem; } .qq-empty span { font-size: .82rem; }
+                  .qq-list { display: flex; flex-direction: column; gap: 10px; }
+                  .qq-item { display: flex; align-items: center; gap: 14px; padding: 10px 12px; background: #fff; border: 1px solid #eceff3; border-radius: 12px; }
+                  .qq-thumb { width: 52px; height: 52px; border-radius: 10px; flex: none; overflow: hidden; background: #f3f4f6; color: #9ca3af; display: grid; place-items: center; }
+                  .qq-thumb img { width: 100%; height: 100%; object-fit: cover; }
+                  .qq-main { flex: 1; min-width: 0; }
+                  .qq-desc { font-weight: 600; color: #1f2937; line-height: 1.3; overflow-wrap: anywhere; }
+                  .qq-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin-top: 5px; font-size: .82rem; }
+                  .qq-chip { background: #f1f5f9; color: #334155; border-radius: 999px; padding: 1px 10px; font-weight: 600; font-size: .78rem; }
+                  .qq-price { font-weight: 700; color: #111827; } .qq-note { color: #6b7280; }
+                  @media (max-width: 575.98px) {
+                    .qq-form { grid-template-columns: 1fr; padding: 12px; }
+                    .qq-photo { aspect-ratio: auto; height: 110px; max-height: none; }
+                    .qq-row2 { flex-wrap: wrap; } .qq-qty { width: 90px; } .qq-row2 .btn { flex: 1; justify-content: center; }
+                  }
+                `}</style>
                 {!readOnly && (
-                  <div className="row g-2 align-items-end mb-2">
-                    <div className="col-md-3">
-                      <Form.Label className="small fw-semibold mb-1">Item photo</Form.Label>
-                      <div className="d-flex align-items-center gap-2">
-                        <Button size="sm" variant="outline-primary" disabled={uploading} onClick={() => photoRef.current?.click()}>{uploading ? <Spinner size="sm" /> : <Icon icon="mdi:camera-outline" width="16" height="16" />} {quote.photoUrl ? "Change photo" : "Take / choose photo"}</Button>
-                        <input ref={photoRef} type="file" hidden accept="image/*" capture="environment" onChange={onPhoto} />
-                        {quote.photoUrl && <img src={quote.photoUrl} alt="" style={{ height: 38, borderRadius: 4 }} />}
+                  <div className="qq-form">
+                    <div>
+                      <span className="qq-lbl">Item photo <span className="opt">optional</span></span>
+                      <button type="button" className={`qq-photo ${quote.photoUrl ? "has" : ""}`} disabled={uploading} onClick={() => photoRef.current?.click()} aria-label={quote.photoUrl ? "Change photo" : "Take or choose a photo"}>
+                        {uploading ? <Spinner size="sm" /> : quote.photoUrl ? <img src={quote.photoUrl} alt="Item" /> : (<><Icon icon="mdi:camera-plus-outline" width="28" height="28" /><span>Take / choose photo</span></>)}
+                      </button>
+                      <input ref={photoRef} type="file" hidden accept="image/*" capture="environment" onChange={onPhoto} />
+                      {quote.photoUrl && <button type="button" className="qq-link" onClick={() => setQuote((q) => ({ ...q, photoUrl: "", photoName: "" }))}>Remove photo</button>}
+                    </div>
+                    <div className="qq-fields">
+                      <div>
+                        <label htmlFor="sp-qdesc" className="qq-lbl">Description <span className="req">*</span></label>
+                        <FormControl id="sp-qdesc" as="textarea" rows={3} maxLength={1000} placeholder="Name of the part, the vehicle and any other details" value={quote.description} onChange={(e) => setQuote({ ...quote, description: e.target.value })} />
                       </div>
+                      <div className="qq-row2">
+                        <div className="qq-qty">
+                          <label htmlFor="sp-qqty" className="qq-lbl">Qty <span className="req">*</span></label>
+                          <FormControl id="sp-qqty" type="number" min="1" step="any" placeholder="1" value={quote.qty} onChange={(e) => setQuote({ ...quote, qty: e.target.value })} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); addQuoteReq(); } }} />
+                        </div>
+                        <Button variant="primary" disabled={quoting} onClick={addQuoteReq}>{quoting ? <Spinner size="sm" /> : <Icon icon="mdi:plus" width="18" height="18" />} Add request</Button>
+                      </div>
+                      {draftQuote() && <div className="qq-draft"><Icon icon="mdi:alert-outline" width="16" height="16" /> Not added yet. Press Add request to put it in the list.</div>}
                     </div>
-                    <div className="col-md-4">
-                      <Form.Label htmlFor="sp-qdesc" className="small fw-semibold mb-1">Description <span className="text-danger">*</span></Form.Label>
-                      <FormControl id="sp-qdesc" as="textarea" rows={2} size="sm" maxLength={1000} placeholder="Describe the part you need a price for (name, vehicle, any details)" value={quote.description} onChange={(e) => setQuote({ ...quote, description: e.target.value })} />
-                    </div>
-                    <div className="col-md-2 col-4">
-                      <Form.Label htmlFor="sp-qqty" className="small fw-semibold mb-1">Qty <span className="text-danger">*</span></Form.Label>
-                      <FormControl id="sp-qqty" size="sm" type="number" min="1" step="any" placeholder="1" value={quote.qty} onChange={(e) => setQuote({ ...quote, qty: e.target.value })} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); addQuoteReq(); } }} />
-                    </div>
-                    <div className="col-md-3 d-grid"><Button size="sm" variant={draftQuote() ? "warning" : "primary"} disabled={quoting} onClick={addQuoteReq}><Icon icon="mdi:plus" width="16" height="16" /> Add request</Button>{draftQuote() && <small className="text-warning-emphasis mt-1" style={{ fontSize: ".72rem", lineHeight: 1.2 }}>Not added yet - press Add request</small>}</div>
                   </div>
                 )}
-                {data.quotes.length === 0 ? <div className="small text-muted">No quotation requests.</div> : data.quotes.map((q) => (
-                  <div key={q.id} className="d-flex align-items-center gap-2 border-top py-1">
-                    {q.photoUrl ? <a href={q.photoUrl} target="_blank" rel="noopener noreferrer"><img src={q.photoUrl} alt="" style={{ height: 40, width: 40, objectFit: "cover", borderRadius: 4 }} /></a> : <Icon icon="mdi:image-off-outline" width="28" height="28" className="text-muted" />}
-                    <div className="flex-grow-1">{q.description}<div className="small"><Badge bg="light" text="dark" className="border me-1">Qty {q.qty ?? 1}</Badge><Badge bg={QUOTE_BADGE[q.status][0]}>{QUOTE_BADGE[q.status][1]}</Badge>{q.quotedPrice != null && <strong className="ms-2">{money(q.quotedPrice)}</strong>}{q.quotedNote && <span className="text-muted ms-2">{q.quotedNote}</span>}</div></div>
-                    {!readOnly && <Button size="sm" variant="outline-danger" title="Remove this request" aria-label="Remove this request" onClick={() => dropQuote(q)}><Icon icon="mdi:delete-outline" width="16" height="16" /></Button>}
+                {data.quotes.length === 0 ? (
+                  <div className="qq-empty"><Icon icon="mdi:storefront-outline" width="30" height="30" /><b>No quotation requests yet</b><span>Requests you add will be listed here.</span></div>
+                ) : (
+                  <div className="qq-list">
+                    {data.quotes.map((q) => (
+                      <div key={q.id} className="qq-item">
+                        <span className="qq-thumb">
+                          {q.photoUrl ? <a href={q.photoUrl} target="_blank" rel="noopener noreferrer" style={{ display: "block", width: "100%", height: "100%" }}><img src={q.photoUrl} alt="" /></a> : <Icon icon="mdi:image-off-outline" width="24" height="24" />}
+                        </span>
+                        <div className="qq-main">
+                          <div className="qq-desc">{q.description}</div>
+                          <div className="qq-meta">
+                            <span className="qq-chip">Qty {q.qty ?? 1}</span>
+                            <Badge bg={QUOTE_BADGE[q.status][0]}>{QUOTE_BADGE[q.status][1]}</Badge>
+                            {q.quotedPrice != null && <span className="qq-price">{money(q.quotedPrice)}</span>}
+                            {q.quotedNote && <span className="qq-note">{q.quotedNote}</span>}
+                          </div>
+                        </div>
+                        {!readOnly && <Button size="sm" variant="outline-danger" title="Remove this request" aria-label="Remove this request" onClick={() => dropQuote(q)}><Icon icon="mdi:delete-outline" width="18" height="18" /></Button>}
+                      </div>
+                    ))}
                   </div>
-                ))}
+                )}
               </Card>
+              </div>
 
               {/* ONE send for both lists: the spare parts above and the third-party quotation requests */}
               {(data.items.length > 0 || data.quotes.length > 0) && (
                 <div data-vj="spare-send" className={`sp-send ${data.header.needsUpload ? "todo" : "done"}`}>
                   <span className="sp-send-ic"><Icon icon={data.header.needsUpload ? "mdi:package-up" : "mdi:check-decagram-outline"} width="24" height="24" /></span>
                   <div className="sp-send-t">
-                    <b>{data.header.needsUpload ? "Send to Inventory & Spare Parts" : "Sent to Inventory & Spare Parts"}</b>
+                    <b>{data.header.needsUpload ? "Not sent to Inventory & Spare Parts yet" : "Sent to Inventory & Spare Parts"}</b>
                     <div className="sp-send-chips"><span>{data.items.length} spare part{data.items.length === 1 ? "" : "s"}</span><span>{data.quotes.length} quotation request{data.quotes.length === 1 ? "" : "s"}</span></div>
-                    <small>{data.header.logisticsUpdatedAt ? `Logistic & Stock updated ${new Date(data.header.logisticsUpdatedAt).toLocaleString()} · the lists above show their prices` : data.header.linkSentAt ? `Sent ${new Date(data.header.linkSentAt).toLocaleString()}${data.header.needsUpload ? " · you changed the lists since, send again" : " · waiting for Inventory & Spare Parts to update"}` : "Both lists go together in one send. Not sent yet."}</small>
+                    <small>{data.header.logisticsUpdatedAt ? `Logistic & Stock updated ${new Date(data.header.logisticsUpdatedAt).toLocaleString()} · the lists above show their prices` : data.header.linkSentAt ? `Sent ${new Date(data.header.linkSentAt).toLocaleString()}${data.header.needsUpload ? " · you changed the lists since. They are sent again automatically when you sign and complete (or send now)" : " · waiting for Inventory & Spare Parts to update"}` : "Optional: both lists are sent to Inventory & Spare Parts automatically when you sign and complete. You can also send them now."}</small>
                   </div>
                   <div className="sp-send-a">
                     <Button size="sm" variant="outline-secondary" disabled={isFetching} onClick={refetch}><Icon icon="mdi:refresh" width="16" height="16" /> Refresh</Button>
-                    {!readOnly && <Button variant="dark" disabled={linking || !data.header.needsUpload} onClick={send}>{linking ? <Spinner size="sm" /> : <Icon icon={data.header.needsUpload ? "mdi:send-outline" : "mdi:check-circle-outline"} width="18" height="18" />} {data.header.needsUpload ? "Send both lists" : "Sent"}</Button>}
+                    {!readOnly && <Button variant="dark" disabled={linking || !data.header.needsUpload} onClick={send}>{linking ? <Spinner size="sm" /> : <Icon icon={data.header.needsUpload ? "mdi:send-outline" : "mdi:check-circle-outline"} width="18" height="18" />} {data.header.needsUpload ? "Send now (optional)" : "Sent"}</Button>}
                   </div>
                 </div>
               )}

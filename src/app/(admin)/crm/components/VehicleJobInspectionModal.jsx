@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, useContext, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Alert, Badge, Button, Col, Collapse, Form, FormControl, FormSelect, Modal, Row, Spinner, Table } from "react-bootstrap";
 import { Icon } from "@iconify/react";
 import Swal from "sweetalert2";
@@ -214,7 +214,7 @@ function DiagList({ lines, onChange, disabled, placeholder, icon, title, sub }) 
 }
 const fileIcon = (name = "") => (/\.pdf$/i.test(name) ? "mdi:file-pdf-box" : /\.(png|jpe?g|webp|gif)$/i.test(name) ? "mdi:file-image-outline" : /\.(csv|xls|xlsx)$/i.test(name) ? "mdi:file-table-outline" : "mdi:file-document-outline");
 
-// ---- Price adjustment: chips + live effect (used under the Repair list and under the Spare Parts table) ----
+// ---- Price adjustment: chips + live effect (used under the Labour list and under the Spare Parts table) ----
 const PA_CSS = `
 .vj-modal .pa { margin-top: 14px; background: #fff; border: 1px solid #e5e7eb; border-radius: 16px; padding: 14px 16px; }
 .vj-modal .pa-h { display: flex; align-items: center; gap: 12px; }
@@ -334,54 +334,38 @@ function YesNo({ value, onChange, disabled }) {
   );
 }
 
-// One collapsible section: coloured icon, title, a short summary and a done tick. Click the header to open / close.
-const CardCtl = createContext({ n: 0, open: true });   // "Expand all / Collapse all" signal for every section
-function Card({ title, hint, children, right, icon = "mdi:clipboard-text-outline", color: _sectionColor, summary, done, defaultOpen = true, anchor, flush }) {
-  const [open, setOpen] = useState(defaultOpen);
-  const ctl = useContext(CardCtl);
-  useEffect(() => { if (ctl.n > 0) setOpen(ctl.open); }, [ctl.n]); // eslint-disable-line react-hooks/exhaustive-deps
-  const hasBody = true;
+// One section card (Extra Job Scope look): maroon left border, icon badge, title, optional hint / summary and a done tick.
+function Card({ title, hint, children, right, icon = "mdi:clipboard-text-outline", summary, done, anchor, flush, optional }) {
   return (
     <div data-vj={anchor} className="vj-card">
-      <div className="vj-card-h" role={hasBody ? "button" : undefined} aria-expanded={hasBody ? open : undefined} onClick={hasBody ? () => setOpen(!open) : undefined}>
-        <span className="vj-ico"><Icon icon={icon} width="20" height="20" /></span>
+      <div className="vj-card-h">
+        <span className="vj-ico"><Icon icon={icon} width="18" height="18" /></span>
         <div className="me-auto" style={{ minWidth: 150 }}>
           <div className="vj-card-t">
             {title}
+            {optional && <span className="vj-opt">Optional</span>}
             {done === true && <Icon icon="mdi:check-circle" width="18" height="18" className="text-success" />}
           </div>
-          {hint && (open || !hasBody) && <div className="vj-card-s">{hint}</div>}
-          {summary ? <div className="vj-card-s">{summary}</div> : null}
+          {hint && <div className="vj-card-s">{hint}</div>}
+          {summary ? <div className="vj-card-s fw-semibold">{summary}</div> : null}
         </div>
-        {right && <div onClick={(e) => e.stopPropagation()}>{right}</div>}
-        {hasBody && <span className="vj-chev"><Icon icon={open ? "mdi:chevron-up" : "mdi:chevron-down"} width="20" height="20" /></span>}
+        {right && <div>{right}</div>}
       </div>
-      {hasBody && (
-        <Collapse in={open}>
-          <div><div className={`vj-card-b ${flush ? "flush" : ""}`}>{children}</div></div>
-        </Collapse>
-      )}
+      <div className={`vj-card-b ${flush ? "flush" : ""}`}>{children}</div>
     </div>
   );
 }
 
-const Concern = ({ title, list, open, setOpen, extra, note }) => (
+const Concern = ({ title, list, extra, note }) => (
   <div className="border rounded-3 p-2 px-3 mb-2 bg-white">
-    <div className="d-flex justify-content-between align-items-center">
-      <div className="fw-semibold">{title} <Badge bg="secondary" pill>{list.length + (extra ? 1 : 0) + (note ? 1 : 0)}</Badge></div>
-      <Button size="sm" variant="outline-primary" onClick={() => setOpen(!open)}><Icon icon={open ? "mdi:eye-off-outline" : "mdi:eye-outline"} width="16" height="16" /> {open ? "Hide" : "View"}</Button>
+    <div className="fw-semibold mb-1">{title} <Badge bg="secondary" pill>{list.length + (extra ? 1 : 0) + (note ? 1 : 0)}</Badge></div>
+    <div>
+      {extra && <div className="mb-1"><span className="text-muted small">Complaint: </span>{extra}</div>}
+      {list.length === 0 && !extra && !note ? <span className="text-muted small">Nothing recorded.</span> : list.map((c, n) => (
+        <div key={n} className="d-flex gap-2"><span className="fw-semibold text-muted" style={{ width: 20 }}>{letter(n)}.</span><span>{c.name}<span className="text-muted small"> · {c.title}</span></span></div>
+      ))}
+      {note && <div className="mt-1" style={{ whiteSpace: "pre-wrap" }}><span className="text-muted small">Additional note: </span>{note}</div>}
     </div>
-    <Collapse in={open}>
-      <div>
-        <div className="pt-2">
-          {extra && <div className="mb-1"><span className="text-muted small">Complaint: </span>{extra}</div>}
-          {list.length === 0 && !extra && !note ? <span className="text-muted small">Nothing recorded.</span> : list.map((c, n) => (
-            <div key={n} className="d-flex gap-2"><span className="fw-semibold text-muted" style={{ width: 20 }}>{letter(n)}.</span><span>{c.name}<span className="text-muted small"> · {c.title}</span></span></div>
-          ))}
-          {note && <div className="mt-1" style={{ whiteSpace: "pre-wrap" }}><span className="text-muted small">Additional note: </span>{note}</div>}
-        </div>
-      </div>
-    </Collapse>
   </div>
 );
 
@@ -429,7 +413,7 @@ export default function VehicleJobInspectionModal({ jobId, onHide, onSaved }) {
   };
   useEffect(() => { if (previousRepair === true && !hist.loaded && !hist.loading && jobId) moreHistory(); /* eslint-disable-next-line */ }, [previousRepair, jobId]);
   const [repairTypes, setRepairTypes] = useState([]);
-  const [extraParents, setExtraParents] = useState([]); // repair types added here (not picked in the complaint stage): [{ parent, department }]
+  const [extraParents, setExtraParents] = useState([]); // labour types added here (not picked in the complaint stage): [{ parent, department }]
   const [signer, setSigner] = useState("");
   const { data: employeeRows = [] } = useGetEmployeesQuery();
   // people who have not resigned; mechanics first, then A-Z. A saved signer who has since resigned stays selectable.
@@ -439,7 +423,8 @@ export default function VehicleJobInspectionModal({ jobId, onHide, onSaved }) {
     .sort((a, b) => (/mechanic/i.test(b.designation || "") - /mechanic/i.test(a.designation || "")) || String(a.name).localeCompare(String(b.name)));
   const [signature, setSignature] = useState(""); // PNG data URL of the drawn signature
   const [showSheet, setShowSheet] = useState(false);   // inspection sheet window
-  const [ctl, setCtl] = useState({ n: 0, open: true });   // Expand all / Collapse all
+  const [tab, setTab] = useState("spare");   // the tab that is showing
+  const bodyRef = useRef(null);
   const [showMain, setShowMain] = useState(false);
   const [showSub, setShowSub] = useState(false);
   // spare parts are recorded in this window too (departments with a spare parts stage right after the inspection)
@@ -452,7 +437,7 @@ export default function VehicleJobInspectionModal({ jobId, onHide, onSaved }) {
   const [setLineMarkup] = useSetRepairLineMarkupMutation();
   const [setMarkup, { isLoading: savingMarkup }] = useSetJobMarkupMutation();
   const [setSpareMarkup, { isLoading: savingSpareMarkup }] = useSetJobSpareMarkupMutation();
-  const [qtyLive, setQtyLive] = useState({}); // qty typed in the Repair list table (saved when the cursor leaves the box)
+  const [qtyLive, setQtyLive] = useState({}); // qty typed in the Labour list table (saved when the cursor leaves the box)
   const [error, setError] = useState("");
   const [uploading, setUploading] = useState(false);
   const [dragOver, setDragOver] = useState(false);
@@ -522,18 +507,19 @@ export default function VehicleJobInspectionModal({ jobId, onHide, onSaved }) {
   const pctOptions = [...new Set([...(data?.markupOptions || [0, 2, 5, 8, 10, 12]), pct])].sort((a, b) => a - b);
   const sparePctOptions = [...new Set([...(data?.markupOptions || [0, 2, 5, 8, 10, 12]), sparePct])].sort((a, b) => a - b);
   const old = (data?.repairItems || []).filter((r) => r.status !== "ACTIVE");
-  // Show the problem in a SweetAlert; when it is closed, jump to the section that needs fixing (opens it if collapsed)
+  // Show the problem in a SweetAlert; when it is closed, open the tab that needs fixing and scroll to it
   const problem = (msg, anchor) => {
     setError(msg);
-    Swal.fire({ title: "Please check", text: msg, icon: "error", confirmButtonText: "OK, show me", confirmButtonColor: "#111" }).then(() => {
-      const el = document.querySelector(`.vj-modal [data-vj="${anchor}"]`);
-      if (!el) return;
-      const outer = el.closest(".vj-card")?.querySelector(":scope > .vj-card-h");
-      if (outer && outer.getAttribute("aria-expanded") === "false") outer.click();
-      el.scrollIntoView({ behavior: "smooth", block: "center" });
-      el.classList.add("vj-flash");
-      setTimeout(() => el.classList.remove("vj-flash"), 2500);
-      setTimeout(() => el.querySelector("input:not([type=hidden]):not([disabled]), textarea, canvas")?.focus?.({ preventScroll: true }), 450);
+    Swal.fire({ title: "Please check", text: msg, icon: "error", confirmButtonText: "OK, show me", confirmButtonColor: "#8f0b0b" }).then(() => {
+      setTab(anchor === "spare-send" ? "spare" : anchor === "faults" ? "testrun" : anchor);   // anchors are named after the tabs: testrun, faults, spare, repair, sign
+      setTimeout(() => {
+        const el = document.querySelector(`.vj-modal [data-vj="${anchor}"]`);
+        if (!el) return;
+        el.scrollIntoView({ behavior: "smooth", block: "center" });
+        el.classList.add("vj-flash");
+        setTimeout(() => el.classList.remove("vj-flash"), 2500);
+        setTimeout(() => el.querySelector("input:not([type=hidden]):not([disabled]), textarea, canvas")?.focus?.({ preventScroll: true }), 450);
+      }, 120);
     });
   };
   const fail = (ex, fb) => Swal.fire({ title: "Failed", text: ex?.data?.message || ex?.message || fb, icon: "error" });
@@ -550,15 +536,12 @@ export default function VehicleJobInspectionModal({ jobId, onHide, onSaved }) {
   const submit = async (complete) => {
     setError("");
     if (complete) {
-      if (!testRun) return problem("Select whether a test run is necessary.", "testrun");
       if (showFaults && faultsFound === null) return problem("Select Record Faults or No Faults Found.", "faults");
       if (showFaults && faultsFound && !faults.some((x) => x.trim())) return problem("Record at least one fault.", "faults");
       if (signer.trim().length < 2) return problem("Select the head mechanic.", "sign");
       if (people.length > 0 && !people.some((p) => p.name === signer.trim())) return problem("Select the head mechanic from the list.", "sign");
       if (!signature) return problem("The head mechanic must draw the signature.", "sign");
-      if (spData?.canRecord && !signed && spData.items.length === 0 && !spData.header.noParts) return problem("Add the spare parts, or tick 'No spare parts needed'.", "spare");
-      // the lists must be sent to Inventory & Spare Parts before the job may move on
-      if (spData?.canRecord && !signed && ((spData.items || []).length > 0 || (spData.quotes || []).length > 0) && spData.header?.needsUpload) return problem("First press \"Send to Inventory & Spare Parts\" for the spare parts and quotation requests, then sign and complete.", "spare-send");
+      // the spare parts / quotation lists are sent to Inventory & Spare Parts automatically when the inspection is signed
       const ok = await Swal.fire({ title: "Sign and complete?", text: `${job.jobNo}: the inspection will be signed by ${signer.trim()} and the job moves to the next stage.`, icon: "question", showCancelButton: true, confirmButtonText: "Sign & complete" });
       if (!ok.isConfirmed) return;
     }
@@ -596,7 +579,7 @@ export default function VehicleJobInspectionModal({ jobId, onHide, onSaved }) {
   };
 
   // amount in the form = unit price; the line total (qty x unit price) is calculated by the server
-  const changeSpareMarkup = async (value) => {   // "same" = follow the repair adjustment
+  const changeSpareMarkup = async (value) => {   // "same" = follow the labour adjustment
     try { await setSpareMarkup({ jobId, percent: value === "same" ? null : Number(value) }).unwrap(); refetch(); } catch (ex) { fail(ex, "Could not change the spare parts price adjustment."); }
   };
   const changeMarkup = async (percent) => { try { await setMarkup({ jobId, percent }).unwrap(); } catch (ex) { fail(ex, "Could not change the price adjustment."); } };
@@ -611,20 +594,20 @@ export default function VehicleJobInspectionModal({ jobId, onHide, onSaved }) {
     try { await updateQty({ jobId, itemId: r.id, qty: n }).unwrap(); } catch (ex) { fail(ex, "Could not change the quantity."); }
   };
   const itemOf = (f) => ({ description: f.description.trim(), qty: Number(f.qty || 1), unitPrice: Number(f.amount || 0), repairType: f.repairType || undefined });
-  const checkItem = (f) => (!f.description.trim() ? "Enter the repair item." : !(Number(f.qty || 1) >= 1 && Number.isInteger(Number(f.qty || 1))) ? "Enter a valid quantity (1 or more)." : f.amount !== "" && !(Number(f.amount) >= 0) ? "Enter a valid unit price." : "");
+  const checkItem = (f) => (!f.description.trim() ? "Enter the labour item." : !(Number(f.qty || 1) >= 1 && Number.isInteger(Number(f.qty || 1))) ? "Enter a valid quantity (1 or more)." : f.amount !== "" && !(Number(f.amount) >= 0) ? "Enter a valid unit price." : "");
 
   const add = async () => {
     const p = checkItem(form); if (p) return problem(p, "repair");
     setError("");
-    try { await addItem({ jobId, ...itemOf(form), manual: true }).unwrap(); setForm({ description: "", qty: "1", amount: "", repairType: "" }); } catch (ex) { fail(ex, "Could not add the repair item."); }
+    try { await addItem({ jobId, ...itemOf(form), manual: true }).unwrap(); setForm({ description: "", qty: "1", amount: "", repairType: "" }); } catch (ex) { fail(ex, "Could not add the labour item."); }
   };
   const alternate = async () => {
     const p = checkItem(edit); if (p) return problem(p, "repair");
     setError("");
-    try { await altItem({ jobId, itemId: editId, ...itemOf(edit) }).unwrap(); setEditId(null); } catch (ex) { fail(ex, "Could not change the repair item."); }
+    try { await altItem({ jobId, itemId: editId, ...itemOf(edit) }).unwrap(); setEditId(null); } catch (ex) { fail(ex, "Could not change the labour item."); }
   };
   const remove = async (r) => {
-    const ok = await Swal.fire({ title: "Remove this repair item?", text: r.description, icon: "warning", showCancelButton: true, confirmButtonText: "Remove" });
+    const ok = await Swal.fire({ title: "Remove this labour item?", text: r.description, icon: "warning", showCancelButton: true, confirmButtonText: "Remove" });
     if (!ok.isConfirmed) return;
     try {
       await removeItem({ jobId, itemId: r.id }).unwrap();
@@ -633,29 +616,29 @@ export default function VehicleJobInspectionModal({ jobId, onHide, onSaved }) {
       if (child && !active.some((x) => x.id !== r.id && x.repairType === child.label && x.description === child.name)) {
         setRepairTypes((cur) => cur.filter((t) => t !== child.label));
       }
-    } catch (ex) { fail(ex, "Could not remove the repair item."); }
+    } catch (ex) { fail(ex, "Could not remove the labour item."); }
   };
   const dropFile = async (f) => {
     const ok = await Swal.fire({ title: "Remove this file?", text: f.fileName, icon: "warning", showCancelButton: true, confirmButtonText: "Remove" });
     if (!ok.isConfirmed) return;
     try { await removeFile(f.id).unwrap(); } catch (ex) { fail(ex, "Could not remove the file."); }
   };
-  // per repair type: false = only the ticked child types are shown (default), true = every child type is shown to tick / untick
+  // per labour type: false = only the ticked child types are shown (default), true = every child type is shown to tick / untick
   const [openGroups, setOpenGroups] = useState({});
-  const [addDept, setAddDept] = useState("");   // (kept) department chosen in "Add another repair type"
-  const [rtQ, setRtQ] = useState("");             // search box: add a repair type of ANY department
+  const [addDept, setAddDept] = useState("");   // (kept) department chosen in "Add another labour type"
+  const [rtQ, setRtQ] = useState("");             // search box: add a labour type of ANY department
   const [rtOpen, setRtOpen] = useState(false);
-  const [childQ, setChildQ] = useState({});        // per repair type: search inside its child types
+  const [childQ, setChildQ] = useState({});        // per labour type: search inside its child types
   const toggleGroup = (name) => setOpenGroups((m) => ({ ...m, [name]: !m[name] }));
   const toggleType = (t) => setRepairTypes((cur) => (cur.includes(t) ? cur.filter((x) => x !== t) : [...cur, t]));
 
-  // Parent types shown in "Select type of repair": the ones from the complaint + the ones added here
+  // Parent types shown in "Select type of labour": the ones from the complaint + the ones added here
   const complaintGroups = data?.repairGroups || [];
   const shownGroups = [
     ...complaintGroups.map((g) => ({ ...g, extra: false })),
     ...extraParents.map((x) => (data?.repairTree || []).find((g) => g.parent === x.parent && g.department === x.department)).filter(Boolean).map((g) => ({ ...g, extra: true })),
   ];
-  // repair types that can still be added: this department first, then the other departments (a name that is already shown is skipped)
+  // labour types that can still be added: this department first, then the other departments (a name that is already shown is skipped)
   const addableParents = (data?.repairTree || []).filter((g) => !shownGroups.some((x) => x.parent === g.parent && (x.extra ? x.department === g.department : true)));
   const addableByDept = addableParents.reduce((m, g) => { const k = g.department || "Other"; (m[k] = m[k] || { current: Boolean(g.isCurrent), list: [] }).list.push(g); return m; }, {});
   const typeOptions = shownGroups.length ? shownGroups.flatMap((g) => [g.parent, ...g.children.map((c) => c.label)]) : data?.repairTypes || [];
@@ -702,9 +685,9 @@ export default function VehicleJobInspectionModal({ jobId, onHide, onSaved }) {
     } else if (r.isDenied) onHide();
   };
 
-  // A child type ticked -> a line (child name + labour price) is added to the Repair list; unticked -> that line is removed.
+  // A child type ticked -> a line (child name + labour price) is added to the Labour list; unticked -> that line is removed.
   const lineOf = (c) => active.filter((r) => r.repairType === c.label && r.description === c.name);
-  // a child type counts as ticked when it was ticked OR its line is already in the Repair list (so saved / added lines show as ticked automatically)
+  // a child type counts as ticked when it was ticked OR its line is already in the Labour list (so saved / added lines show as ticked automatically)
   const isOn = (c) => repairTypes.includes(c.label) || lineOf(c).length > 0;
   const tickedCount = new Set([...repairTypes, ...active.map((r) => r.repairType)].filter((t) => String(t || "").includes(" > "))).size;
   const toggleChild = async (c) => {
@@ -716,32 +699,46 @@ export default function VehicleJobInspectionModal({ jobId, onHide, onSaved }) {
       } else {
         for (const r of lineOf(c)) await removeItem({ jobId, itemId: r.id }).unwrap();
       }
-    } catch (ex) { fail(ex, "Could not update the repair list."); }
+    } catch (ex) { fail(ex, "Could not update the labour list."); }
   };
   const dropExtraParent = async (g) => {
-    const ok = await Swal.fire({ title: "Remove this repair type?", text: `${g.parent} and its repair list lines will be removed.`, icon: "warning", showCancelButton: true, confirmButtonText: "Remove" });
+    const ok = await Swal.fire({ title: "Remove this labour type?", text: `${g.parent} and its repair list lines will be removed.`, icon: "warning", showCancelButton: true, confirmButtonText: "Remove" });
     if (!ok.isConfirmed) return;
     try {
       for (const c of g.children) { if (isOn(c)) await toggleChildOff(c); }
       setExtraParents((cur) => cur.filter((x) => !(x.parent === g.parent && x.department === g.department)));
-    } catch (ex) { fail(ex, "Could not remove the repair type."); }
+    } catch (ex) { fail(ex, "Could not remove the labour type."); }
   };
   const toggleChildOff = async (c) => {
     setRepairTypes((cur) => cur.filter((x) => x !== c.label));
     for (const r of lineOf(c)) await removeItem({ jobId, itemId: r.id }).unwrap();
   };
 
+  // ---- tabs (Extra Job Scope style pills with a small status badge) ----
+  const nIdent = identified.filter((x) => x.trim()).length + roots.filter((x) => x.trim()).length + (data?.scannerFiles?.length || 0);
+  const nSpare = spData ? (spData.items || []).length + (spData.quotes || []).length : 0;
+  const nFaults = faults.filter((x) => x.trim()).length;
+  const tabs = [
+    { key: "concerns", label: "Concerns", icon: "mdi:message-alert-outline", badge: (data?.concerns?.main?.length || 0) + (data?.concerns?.sub?.length || 0) + (data?.concerns?.complaint ? 1 : 0) + (data?.concerns?.remarks ? 1 : 0) },
+    { key: "testrun", label: "Test run", icon: "mdi:speedometer", ...(!testRun ? { badge: "–" } : showFaults && (faultsFound === null || (faultsFound === true && nFaults === 0)) ? { badge: "!", tone: "w" } : showFaults && faultsFound === true ? { badge: nFaults } : { badge: "✓", tone: "ok" }) },
+    { key: "diagnosis", label: "Diagnosis", icon: "mdi:stethoscope", badge: nIdent || "–" },
+    { key: "history", label: "History", icon: "mdi:history", badge: previousRepair !== null || newRepair !== null || warranty !== null ? "✓" : "–", tone: previousRepair !== null || newRepair !== null || warranty !== null ? "ok" : "" },
+    { key: "spare", label: "Spare parts", icon: "mdi:cog-transfer-outline", badge: spData?.header?.noParts ? "✓" : nSpare || "–", tone: spData?.header?.noParts ? "ok" : "" },
+    { key: "repair", label: "Labour", icon: "mdi:clipboard-list-outline", badge: active.length || "–" },
+    { key: "sign", label: "Signature", icon: "mdi:draw", badge: signed ? "✓" : "!", tone: signed ? "ok" : "w" },
+  ];
+  const curTab = tabs.some((t) => t.key === tab) ? tab : "testrun";
+  useEffect(() => { bodyRef.current?.closest(".modal-body")?.scrollTo?.({ top: 0 }); }, [curTab]);
+
   return (
     <>
     <Modal show onHide={saving ? undefined : tryClose} size="xl" centered scrollable fullscreen="xl-down" backdrop="static" enforceFocus={false} dialogClassName="vj-modal">
       <style>{`
         @media (min-width: 992px) { .modal-dialog.vj-modal { --bs-modal-width: 1060px; } }
-        .vj-modal { --ink: #111827; --mut: #6b7280; --line: #e5e7eb; --bg: #f4f5f7; --acc: #c8102e; }
+        .vj-modal { --ink: #111827; --mut: #6b7280; --line: #e5e7eb; --bg: #f4f5f7; --acc: #8f0b0b; }
         .vj-modal .modal-content { border: 0; border-radius: 20px; overflow: hidden; box-shadow: 0 30px 70px -20px rgba(0,0,0,.55); }
-        .vj-modal .vj-head { background: linear-gradient(135deg,#0b0b0d 0%,#16161a 55%,#25252c 100%); color: #fff; border: 0; border-bottom: 3px solid var(--acc); padding: 16px 24px; }
-        .vj-modal .vj-head-ico { width: 46px; height: 46px; border-radius: 14px; display: inline-flex; align-items: center; justify-content: center; background: rgba(255,255,255,.08); border: 1px solid rgba(255,255,255,.14); }
         .vj-modal .modal-body { background: #fff !important; padding: 20px 24px; }
-        .vj-modal .form-control, .vj-modal .form-select { border-radius: 12px; border: 1.5px solid #d4d7dd; min-height: 46px; background-color: #fff; }
+        .vj-modal .form-control, .vj-modal .form-select { border-radius: 12px; border: 1.5px solid #e2e6ea; min-height: 48px; background-color: #f9fafb; }
         .vj-modal textarea.form-control { min-height: 0; }
         .vj-modal .form-control:focus, .vj-modal .form-select:focus { border-color: var(--ink); box-shadow: 0 0 0 4px rgba(17,24,39,.08); }
         .vj-modal .input-group > .form-control { border-radius: 0 12px 12px 0; }
@@ -755,7 +752,7 @@ export default function VehicleJobInspectionModal({ jobId, onHide, onSaved }) {
         .vj-modal .btn-outline-primary:hover, .vj-modal .btn-outline-secondary:hover, .vj-modal .btn-light:hover { color: #fff; background: var(--ink); border-color: var(--ink); }
         .vj-modal .btn-outline-danger { border-radius: 10px; border-width: 1.5px; }
         .vj-modal .btn-secondary { background: var(--ink); border-color: var(--ink); color: #fff; border-radius: 10px; }
-        .vj-modal .btn-success, .vj-modal .btn-primary { color: #fff !important; border: 0 !important; border-radius: 10px; font-weight: 700; background: linear-gradient(135deg,#111827 0%,#1f2937 100%); box-shadow: 0 8px 18px -10px rgba(17,24,39,.7); }
+        .vj-modal .btn-success, .vj-modal .btn-primary { color: #fff !important; border: 0 !important; border-radius: 10px; font-weight: 700; background: #8f0b0b; box-shadow: 0 8px 18px -10px rgba(17,24,39,.7); }
         .vj-modal .btn-success:hover, .vj-modal .btn-primary:hover { filter: brightness(1.3); }
         .vj-modal .vj-yn { min-height: 44px; font-weight: 700; }
         .vj-modal .vj-yn.btn-success { background: linear-gradient(135deg,#047857,#10b981); box-shadow: none; }
@@ -764,33 +761,9 @@ export default function VehicleJobInspectionModal({ jobId, onHide, onSaved }) {
         .vj-modal .modal-footer { background: #fff; border-top: 1px solid var(--line); padding: 12px 24px; }
         .vj-modal table thead th { background: #f1f2f5; color: #4b5563; font-size: .72rem; letter-spacing: .06em; text-transform: uppercase; border: 0; }
         .vj-modal tfoot td { background: #f1f2f5; font-weight: 800; border-top: 2px solid var(--ink); border-bottom: 0; padding-top: .55rem; padding-bottom: .55rem; }
-        .vj-modal .vj-strip { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; background: #fff; border: 1px solid var(--line); border-radius: 16px; padding: 12px 16px; margin-bottom: 16px; box-shadow: 0 1px 2px rgba(16,24,40,.04), 0 10px 24px -18px rgba(16,24,40,.25); }
-        .vj-modal .vj-jobno { display: inline-block; background: var(--ink); color: #fff; border-radius: 8px; padding: 3px 11px; font-weight: 700; font-size: .85rem; letter-spacing: .02em; }
-        .vj-modal .vj-plate { display: inline-flex; background: #facc15; color: #111; border: 1.5px solid #111; border-radius: 6px; padding: 1px 9px; font-weight: 800; font-size: .82rem; letter-spacing: .05em; }
-        .vj-modal .vj-card { background: #e6ecf5; border: 1.5px solid #111827; border-radius: 18px; margin-bottom: 22px; overflow: visible; box-shadow: 0 1px 2px rgba(16,24,40,.04), 0 12px 28px -20px rgba(16,24,40,.28); }
-        .vj-modal .vj-card-h { border-radius: 18px; display: flex; flex-wrap: wrap; align-items: center; gap: 14px; padding: 14px 18px; cursor: pointer; }
-        .vj-modal .vj-card-h[aria-expanded="true"] { border-bottom: 1.5px solid #111827; border-radius: 18px 18px 0 0; }
-        .vj-modal .vj-ico { width: 40px; height: 40px; border-radius: 12px; display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; color: #fff; background: linear-gradient(145deg,#1f2937,#374151); box-shadow: 0 6px 14px -8px rgba(17,24,39,.7); }
-        .vj-modal .vj-card-t { font-weight: 700; font-size: 1.02rem; color: var(--ink); display: flex; align-items: center; gap: 8px; }
-        .vj-modal .vj-card-s { font-size: .82rem; color: var(--mut); margin-top: 1px; }
-        .vj-modal .vj-chev { width: 30px; height: 30px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; color: var(--ink); background: #fff; border: 1px solid #b9c4d6; flex-shrink: 0; }
-        .vj-modal .vj-bar { display: flex; align-items: center; gap: 8px; margin: -4px 0 10px; }
-        .vj-modal .vj-bar-t { font-size: .72rem; font-weight: 800; letter-spacing: .12em; text-transform: uppercase; color: var(--mut); margin-right: auto; }
-        .vj-modal .vj-bar-b { display: inline-flex; align-items: center; gap: 6px; min-height: 38px; padding: 0 12px; border-radius: 10px; border: 1.5px solid #d4d7dd; background: #fff; color: var(--ink); font-weight: 600; font-size: .85rem; }
-        .vj-modal .vj-bar-b:hover { background: var(--ink); color: #fff; border-color: var(--ink); }
         @media (max-width: 991px) {
           .vj-modal .modal-body { padding: 12px; }
-          .vj-modal .vj-card { margin-bottom: 16px; border-radius: 14px; }
-          .vj-modal .vj-card-h { padding: 10px 12px; gap: 10px; border-radius: 14px; }
-          .vj-modal .vj-card-h[aria-expanded="true"] { border-radius: 14px 14px 0 0; }
-          .vj-modal .vj-ico { width: 34px; height: 34px; border-radius: 10px; }
-          .vj-modal .vj-card-t { font-size: .96rem; }
-          .vj-modal .vj-card-b { padding: 12px; border-radius: 0 0 14px 14px; }
-          .vj-modal .vj-strip { padding: 10px 12px; margin-bottom: 10px; }
         }
-        .vj-modal .vj-card-b.flush { padding: 8px 8px 0 !important; background: #fff; }
-        .vj-modal .vj-card-b.flush .table-responsive { overflow-x: auto; }
-        .vj-modal .vj-card-b { padding: 18px; background: #fff; border-radius: 0 0 18px 18px; }
         .vj-modal .dropdown-menu { z-index: 1080; border-radius: 14px; border: 1px solid var(--line); box-shadow: 0 18px 40px -16px rgba(16,24,40,.35); }
         .vj-modal .vj-est { display: flex; flex-wrap: wrap; align-items: stretch; margin-bottom: 14px; border-radius: 18px; overflow: hidden; color: #fff; background: linear-gradient(135deg,#0b0b0d 0%,#16161a 55%,#25252c 100%); box-shadow: 0 18px 36px -22px rgba(0,0,0,.8); border-bottom: 3px solid var(--acc); }
         .vj-modal .vj-est-l { flex: 1 1 320px; padding: 16px 20px; }
@@ -823,15 +796,75 @@ export default function VehicleJobInspectionModal({ jobId, onHide, onSaved }) {
         .vj-modal .vj-est-r .tt { font-size: 1.9rem; font-weight: 800; font-variant-numeric: tabular-nums; line-height: 1.15; }
         @media (max-width: 575px) { .vj-modal .vj-est-r { flex: 1 1 100%; align-items: flex-start; text-align: left; border-left: 0; border-top: 1px solid rgba(255,255,255,.1); } }
         .vj-modal .vj-qty { min-height: 36px; max-width: 84px; margin-left: auto; font-weight: 700; }
+        .vj-modal .vj-head { background: linear-gradient(135deg,#0b0b0d 0%,#16161a 55%,#25252c 100%); color: #fff; border: 0; border-bottom: 3px solid #8f0b0b; padding: 14px 20px; }
+        .vj-modal .vj-head .modal-title { color: #fff; }
+        .vj-modal .vj-sub { color: rgba(255,255,255,.72); font-weight: 400; }
+        @media (min-width: 992px) { .vj-modal .modal-content { height: min(90vh, 880px); } }
+        .vj-modal .modal-body { padding: 0 20px 16px !important; }
+        .vj-modal .vj-nav { position: sticky; top: 0; z-index: 6; background: #fff; padding: 14px 0 6px; }
+        .vj-modal .xs-steps { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; }
+        .vj-modal .xs-step { border: 1px solid #d1d5db; background: #fff; color: #374151; border-radius: 999px; padding: 6px 14px; font-size: .88rem; font-weight: 600; display: inline-flex; align-items: center; gap: 6px; min-height: 38px; cursor: pointer; white-space: nowrap; }
+        .vj-modal .xs-step:hover { border-color: #8f0b0b; color: #8f0b0b; }
+        .vj-modal .xs-step.on { background: #8f0b0b; border-color: #8f0b0b; color: #fff; }
+        .vj-modal .xs-bdg { font-size: .72rem; border-radius: 999px; padding: 1px 7px; background: #eceff3; color: #374151; font-weight: 700; min-width: 20px; text-align: center; }
+        .vj-modal .xs-step.on .xs-bdg { background: rgba(255,255,255,.25); color: #fff; }
+        .vj-modal .xs-bdg.ok { background: #dcfce7; color: #166534; }
+        .vj-modal .xs-bdg.w { background: #fef3c7; color: #92400e; }
+        .vj-modal .vj-sum { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 18px; background: #f9fafb; border: 1px solid #eceff3; border-radius: 12px; padding: 9px 16px; font-size: .88rem; }
+        .vj-modal .vj-sum b { font-variant-numeric: tabular-nums; }
+        .vj-modal .vj-sum .tot { margin-left: auto; font-size: 1rem; }
+        .vj-modal .vj-pane { padding-top: 12px; }
+        .vj-modal .vj-card { background: #fff; border: 1px solid #eceff3; border-left: 4px solid #8f0b0b; border-radius: 14px; padding: 16px 18px; margin-bottom: 16px; box-shadow: 0 2px 10px rgba(17,24,39,.05); }
+        .vj-modal .vj-card-h { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 10px; }
+        .vj-modal .vj-ico { width: 32px; height: 32px; border-radius: 10px; display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; color: #8f0b0b; background: #fdf2f2; }
+        .vj-modal .vj-card-t { font-weight: 700; font-size: 1.02rem; color: #1f2937; display: flex; align-items: center; gap: 8px; }
+        .vj-modal .vj-card-s { font-size: .82rem; color: var(--mut); margin-top: 1px; }
+        .vj-modal .vj-card-b.flush { margin: 0 -8px; }
+        .vj-modal .vj-card-b.flush .table-responsive { overflow-x: auto; }
+        .vj-modal .form-control:focus, .vj-modal .form-select:focus { border-color: #8f0b0b; box-shadow: 0 0 0 4px rgba(143,11,11,.10); }
+        @media (max-width: 991.98px) {
+          .vj-modal .modal-body { padding: 0 12px 12px !important; }
+          .vj-modal .xs-steps { gap: 6px; }
+          .vj-modal .xs-step { padding: 5px 11px; font-size: .84rem; min-height: 36px; }
+          .vj-modal .vj-card { padding: 12px 12px; margin-bottom: 12px; }
+          .vj-modal .vj-sum .tot { margin-left: 0; width: 100%; }
+        }
+        @media (max-width: 575.98px) {
+          .vj-modal .vj-nav { position: static; padding-top: 10px; }
+          .vj-modal .xs-steps { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+          .vj-modal .xs-step { position: relative; flex-direction: column; justify-content: center; gap: 2px; padding: 7px 2px 6px; border-radius: 12px; font-size: .7rem; line-height: 1.1; min-height: 54px; white-space: normal; text-align: center; }
+          .vj-modal .xs-step .xs-bdg { position: absolute; top: -6px; right: -3px; font-size: .62rem; padding: 0 5px; min-width: 18px; border: 1.5px solid #fff; }
+        }
+        .vj-modal .vj-addt { margin-top: 14px; background: #eef2f7; border: 1.5px solid #cbd5e1; border-radius: 14px; padding: 14px; }
+        .vj-modal .vj-addt-h { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
+        .vj-modal .vj-addt-ic { width: 34px; height: 34px; border-radius: 10px; background: #8f0b0b; color: #fff; display: grid; place-items: center; flex: none; }
+        .vj-modal .vj-addt-h b { display: block; color: #1f2937; line-height: 1.2; } .vj-modal .vj-addt-h small { display: block; color: #4b5563; font-size: .82rem; line-height: 1.3; }
+        .vj-modal .vj-sg { display: flex; align-items: stretch; background: #fff; border: 2px solid #94a3b8; border-radius: 12px; overflow: hidden; transition: border-color .15s, box-shadow .15s; }
+        .vj-modal .vj-sg:focus-within { border-color: #8f0b0b; box-shadow: 0 0 0 4px rgba(143,11,11,.15); }
+        .vj-modal .vj-sg .form-control { border: 0; border-radius: 0; box-shadow: none !important; background: #fff; min-height: 50px; flex: 1 1 auto; min-width: 0; font-size: 1rem; padding-left: 4px; }
+        .vj-modal .vj-sg-ic { display: flex; align-items: center; padding: 0 8px 0 14px; color: #8f0b0b; cursor: text; }
+        .vj-modal .vj-sg-x { border: 0; background: #fff; color: #6b7280; padding: 0 12px; display: flex; align-items: center; }
+        .vj-modal .vj-sg-x:hover { color: #8f0b0b; background: #fdf2f2; }
+        .vj-modal .vj-sr { margin-top: 8px; background: #fff; border: 1px solid #dbe1e8; border-radius: 12px; max-height: 340px; overflow-y: auto; }
+        .vj-modal .vj-sr-n { position: sticky; top: 0; background: #f9fafb; border-bottom: 1px solid #eceff3; padding: 6px 14px; font-size: .76rem; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: #6b7280; }
+        .vj-modal .vj-sr-e { padding: 18px 14px; color: #6b7280; text-align: center; }
+        .vj-modal .vj-sr-i { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 56px; padding: 8px 14px; border: 0; border-bottom: 1px solid #f1f3f6; background: #fff; text-align: left; }
+        .vj-modal .vj-sr-i:hover, .vj-modal .vj-sr-i:focus-visible { background: #fdf2f2; outline: 0; }
+        .vj-modal .vj-sr-ic { width: 32px; height: 32px; border-radius: 9px; background: #f1f5f9; color: #475569; display: grid; place-items: center; flex: none; }
+        .vj-modal .vj-sr-t { flex: 1 1 auto; min-width: 0; } .vj-modal .vj-sr-t b { display: block; color: #1f2937; line-height: 1.25; overflow-wrap: anywhere; } .vj-modal .vj-sr-t small { display: block; color: #6b7280; line-height: 1.25; }
+        .vj-modal .vj-sr-d { flex: none; font-size: .74rem; font-weight: 700; color: #475569; background: #eef2f7; border-radius: 999px; padding: 3px 10px; }
+        .vj-modal .vj-sr-d.cur { background: #dcfce7; color: #166534; }
+        @media (max-width: 575.98px) { .vj-modal .vj-sr-i { flex-wrap: wrap; } .vj-modal .vj-sr-d { margin-left: 44px; } }
+        .vj-modal .vj-opt { font-size: .66rem; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; color: #6b7280; background: #eceff3; border-radius: 999px; padding: 2px 9px; }
         .vj-modal .vj-flash { animation: vjflash 2.5s ease; }
         @keyframes vjflash { 0%,60% { box-shadow: 0 0 0 4px rgba(200,16,46,.4); } 100% { box-shadow: 0 0 0 0 rgba(200,16,46,0); } }
       `}</style>
       <Modal.Header closeButton={!saving} closeVariant="white" className="vj-head">
-        <Modal.Title className="fs-5 d-flex align-items-center gap-3 text-white">
-          <span className="vj-head-ico"><Icon icon="mdi:car-wrench" width="26" height="26" /></span>
+        <Modal.Title className="fs-6 d-flex align-items-center gap-2">
+          <Icon icon="mdi:car-wrench" width="22" height="22" />
           <span>
-            Vehicle Job Inspection
-            {job && <span className="fw-normal" style={{ color: "rgba(255,255,255,.75)" }}>{` / ${job.departmentName} Department`}</span>}
+            <b>Vehicle Job Inspection</b>
+            {job && <span className="vj-sub">{` · ${job.jobNo} · ${job.regNo} · ${job.customerName}`}</span>}
           </span>
         </Modal.Title>
         {job && (
@@ -841,6 +874,7 @@ export default function VehicleJobInspectionModal({ jobId, onHide, onSaved }) {
         )}
       </Modal.Header>
       <Modal.Body style={{ backgroundColor: "#fff" }}>
+        <span ref={bodyRef} />
         {isLoading && <div className="text-center py-5"><Spinner /></div>}
         {isError && (
           <Alert variant="danger" className="d-flex justify-content-between align-items-center">
@@ -849,40 +883,48 @@ export default function VehicleJobInspectionModal({ jobId, onHide, onSaved }) {
           </Alert>
         )}
         {data && (
-          <CardCtl.Provider value={ctl}>
-            <div className="vj-strip">
-              <span className="vj-jobno">{job.jobNo}</span>
-              <span className="vj-plate">{job.regNo}</span>
-              <span className="fw-semibold"><Icon icon="mdi:account-outline" width="18" height="18" className="me-1 text-muted" />{job.customerName}</span>
-              <span className="ms-auto d-flex flex-wrap gap-2">
-                <Badge bg="light" text="dark" className="border fw-normal">{active.length} repair item(s)</Badge>
-                <Badge bg="dark" className="fw-semibold">{money(repairGross)}</Badge>
+          <>
+            <div className="vj-nav">
+              <div className="xs-steps" role="tablist">
+                {tabs.map((t) => (
+                  <button key={t.key} type="button" role="tab" aria-selected={curTab === t.key} className={`xs-step ${curTab === t.key ? "on" : ""}`} onClick={() => setTab(t.key)}>
+                    <Icon icon={t.icon} width="16" height="16" /> {t.label}
+                    {t.badge != null && <span className={`xs-bdg ${t.tone || ""}`}>{t.badge}</span>}
+                  </button>
+                ))}
+              </div>
+              <div className="vj-sum">
+                <span>{job?.jobNo}</span>
+                <span>Labour <b>{money(repairGross)}</b></span>
+                <span>Spare parts <b>{money(spareGross)}</b></span>
                 {signed && <Badge bg="success">Signed by {data.inspection.signedByName} · {new Date(data.inspection.signedAt).toLocaleString()}</Badge>}
-              </span>
+                <span className="tot">Estimate <b>{money(repairGross + spareGross)}</b></span>
+              </div>
             </div>
             {readOnly && <Alert variant="secondary" className="py-2">{signed ? "The head mechanic has signed this inspection. It is read-only (only an authorised user can change it)." : "You can only view this inspection now."}</Alert>}
 
-            <div className="vj-bar">
-              <span className="vj-bar-t">Sections</span>
-              <button type="button" className="vj-bar-b" onClick={() => setCtl((c) => ({ n: c.n + 1, open: true }))}><Icon icon="mdi:unfold-more-horizontal" width="18" height="18" /> Expand all</button>
-              <button type="button" className="vj-bar-b" onClick={() => setCtl((c) => ({ n: c.n + 1, open: false }))}><Icon icon="mdi:unfold-less-horizontal" width="18" height="18" /> Collapse all</button>
+            <div className="vj-pane" style={{ display: curTab === "concerns" ? "block" : "none" }}>
+            {/* Main / Sub concern */}
+            <Card title="Customer concerns" icon="mdi:message-alert-outline" summary={`${data.concerns.main.length + (data.concerns.complaint ? 1 : 0)} main · ${data.concerns.sub.length + (data.concerns.remarks ? 1 : 0)} sub`}>
+              <Concern title="Main Concern" list={data.concerns.main} extra={data.concerns.complaint} />
+              <Concern title="Sub Concern" list={data.concerns.sub} note={data.concerns.remarks} />
+            </Card>
             </div>
 
-            {/* Main / Sub concern */}
-            <Card title="Customer concerns" icon="mdi:message-alert-outline" color="#d97706" defaultOpen={false} summary={`${data.concerns.main.length + (data.concerns.complaint ? 1 : 0)} main · ${data.concerns.sub.length + (data.concerns.remarks ? 1 : 0)} sub`}>
-              <Concern title="Main Concern" list={data.concerns.main} extra={data.concerns.complaint} open={showMain} setOpen={setShowMain} />
-              <Concern title="Sub Concern" list={data.concerns.sub} note={data.concerns.remarks} open={showSub} setOpen={setShowSub} />
-            </Card>
 
+            <div className="vj-pane" style={{ display: curTab === "testrun" ? "block" : "none" }}>
             {/* Test run + faults */}
-            <Card anchor="testrun" title="Test Run" icon="mdi:speedometer" color="#2563eb" defaultOpen done={!!testRun} summary={testRun ? (testRun === "NECESSARY" ? "Necessary" : "Not necessary") : "Not answered yet"}>
+            <Card anchor="testrun" title="Test Run" icon="mdi:speedometer" done={!!testRun} summary={testRun ? (testRun === "NECESSARY" ? "Necessary" : "Not necessary") : "Optional · not answered"}>
               <Choice value={testRun} onChange={setTestRun} disabled={readOnly} options={[
                 { value: "NECESSARY", label: "Necessary", icon: "mdi:car-cog", tone: "green" },
                 { value: "NOT_NECESSARY", label: "Not Necessary", icon: "mdi:car-off", tone: "dark" },
               ]} />
             </Card>
+            </div>
+
+            <div className="vj-pane" style={{ display: curTab === "testrun" ? "block" : "none" }}>
             {showFaults && (
-            <Card anchor="faults" title="Faults" icon="mdi:alert-octagon-outline" color="#dc2626" defaultOpen done={faultsFound !== null} summary={faultsFound === true ? `${faults.filter((x) => x.trim()).length} fault(s) recorded` : faultsFound === false ? "No faults found" : "Not answered yet"}>
+            <Card anchor="faults" title="Faults" icon="mdi:alert-octagon-outline" done={faultsFound !== null} summary={faultsFound === true ? `${faults.filter((x) => x.trim()).length} fault(s) recorded` : faultsFound === false ? "No faults found" : "Not answered yet"}>
               <div className="mb-2">
                 <Choice value={faultsFound} onChange={setFaultsFound} disabled={readOnly} options={[
                   { value: true, label: "Record Faults", icon: "mdi:clipboard-alert-outline", tone: "amber" },
@@ -892,9 +934,12 @@ export default function VehicleJobInspectionModal({ jobId, onHide, onSaved }) {
               {faultsFound === true && <LineList lines={faults} onChange={setFaults} disabled={readOnly} placeholder="Fault" />}
             </Card>
             )}
+            </div>
 
+
+            <div className="vj-pane" style={{ display: curTab === "diagnosis" ? "block" : "none" }}>
             {/* Diagnosis */}
-            <Card title="Diagnosis" icon="mdi:stethoscope" color="#7c3aed" defaultOpen={false} hint="Scanner report, identified faults and root cause" summary={`${identified.filter((x) => x.trim()).length} identified fault(s) · ${roots.filter((x) => x.trim()).length} root cause(s) · ${data.scannerFiles.length} scanner file(s)`}>
+            <Card optional title="Diagnosis" icon="mdi:stethoscope" hint="Scanner report, identified faults and root cause" summary={`${identified.filter((x) => x.trim()).length} identified fault(s) · ${roots.filter((x) => x.trim()).length} root cause(s) · ${data.scannerFiles.length} scanner file(s)`}>
               <style>{DG_CSS}</style>
               <div className={`dg-scan ${dragOver ? "drag" : ""}`}
                 onDragOver={(e) => { if (readOnly) return; e.preventDefault(); setDragOver(true); }}
@@ -933,9 +978,12 @@ export default function VehicleJobInspectionModal({ jobId, onHide, onSaved }) {
                 <DiagList lines={roots} onChange={setRoots} disabled={readOnly} placeholder="e.g. Worn ignition coil" icon="mdi:source-branch" title="Root cause" sub="Why the vehicle has these issues" />
               </div>
             </Card>
+            </div>
 
+
+            <div className="vj-pane" style={{ display: curTab === "history" ? "block" : "none" }}>
             {/* History / ERP */}
-            <Card title="Vehicle History / ERP Check" icon="mdi:history" color="#0891b2" defaultOpen={false} done={previousRepair !== null || newRepair !== null || warranty !== null} summary={previousRepair === true ? (hist.loaded ? `${hist.total} earlier job(s) for this vehicle` : "Loading earlier jobs...") : previousRepair === false ? "Not related to a previous repair" : "Not answered yet"}>
+            <Card optional title="Vehicle History / ERP Check" icon="mdi:history" done={previousRepair !== null || newRepair !== null || warranty !== null} summary={previousRepair === true ? (hist.loaded ? `${hist.total} earlier job(s) for this vehicle` : "Loading earlier jobs...") : previousRepair === false ? "Not related to a previous repair" : "Not answered yet"}>
               <style>{HX_CSS}</style>
               {previousRepair === true && (
                 <div className="mb-3">
@@ -973,21 +1021,25 @@ export default function VehicleJobInspectionModal({ jobId, onHide, onSaved }) {
                 <textarea rows={2} maxLength={2000} placeholder="Anything the ERP check showed about this vehicle's history" value={historyRemarks} disabled={readOnly} onChange={(e) => setHistoryRemarks(e.target.value)} />
               </div>
             </Card>
+            </div>
 
+            <div className="vj-pane" style={{ display: curTab === "spare" ? "block" : "none" }}>
             {/* Spare parts (Spare Part Review & Order is part of this window) */}
-            <Card flush anchor="spare" title="Spare parts" icon="mdi:cog-transfer-outline" color="#0891b2" defaultOpen={false} done={!!spData && ((spData.items || []).length + (spData.quotes || []).length > 0 || !!spData.header?.noParts)} summary={!spData ? "Loading..." : spData.header?.noParts ? "No spare parts needed" : `${(spData.items || []).length} part(s) · ${(spData.quotes || []).length} quotation request(s)`}>
+            <div data-vj="spare" style={{ display: curTab === "spare" ? "block" : "none" }}>
             <SparePartsSections jobId={jobId} readOnly={readOnly} markupPercent={sparePct} showAdjDetails={showAdjSpare} warrantyOn={wOn}
               adjustment={(
-                <PriceAdjust title="Price adjustment · Spare parts" sub={`Added to every spare part and quotation${data?.sparePercentSame ? " · now the same as the repair adjustment" : ""}`}
+                <PriceAdjust title="Price adjustment · Spare parts" sub={`Added to every spare part and quotation${data?.sparePercentSame ? " · now the same as the labour adjustment" : ""}`}
                   value={data?.sparePercentSame ? "same" : String(sparePct)}
                   options={[{ value: "same", label: `Same as repair (${pct === 0 ? "None" : `+${pct}%`})` }, ...sparePctOptions.map((p) => ({ value: String(p), label: p === 0 ? "None" : `+${p}%` }))]}
                   onChange={(v) => changeSpareMarkup(v)} disabled={readOnly || savingSpareMarkup} busy={savingSpareMarkup} base={spareBase} final={spareGross} pctNow={sparePct}
                   showAdj={showAdjSpare} onShowAdj={setShowAdjSpare} switchId="pa-show-spare" empty={!spData || ((spData.items || []).length + (spData.quotes || []).length) === 0} />
               )} />
-            </Card>
+            </div>
+            </div>
 
-            {/* Repair types */}
-            <Card title="Select type of repair" icon="mdi:wrench-cog-outline" color="#ea580c" defaultOpen={false} done={tickedCount > 0} summary={`${shownGroups.length} type(s) · ${tickedCount} child type(s) ticked`} hint={shownGroups.length ? "The types from the complaint are selected for you. Tick the child types that apply: each one is added to the Repair list with its price." : undefined}>
+            <div className="vj-pane" style={{ display: curTab === "repair" ? "block" : "none" }}>
+            {/* Labour types */}
+            <Card optional title="Select type of labour" icon="mdi:wrench-cog-outline" done={tickedCount > 0} summary={`${shownGroups.length} type(s) · ${tickedCount} child type(s) ticked`} hint={shownGroups.length ? "The types from the complaint are selected for you. Tick the child types that apply: each one is added to the Labour list with its price." : undefined}>
               {shownGroups.length > 0 ? (
                 shownGroups.map((g) => (
                   <div key={g.parent} className="border rounded-3 mb-2 overflow-hidden">
@@ -996,7 +1048,7 @@ export default function VehicleJobInspectionModal({ jobId, onHide, onSaved }) {
                       <span className="fw-semibold">{g.parent}</span>
                       <Badge bg="light" text="dark" className="border fw-normal ms-auto">{g.extra ? (g.isCurrent === false ? `Added · ${g.department}` : "Added here") : "From complaint"}</Badge>
                       {g.extra && !readOnly && (
-                        <Button size="sm" variant="outline-danger" className="py-0" onClick={() => dropExtraParent(g)} aria-label="Remove this repair type"><Icon icon="mdi:close" width="16" height="16" /></Button>
+                        <Button size="sm" variant="outline-danger" className="py-0" onClick={() => dropExtraParent(g)} aria-label="Remove this labour type"><Icon icon="mdi:close" width="16" height="16" /></Button>
                       )}
                     </div>
                     {(() => {
@@ -1010,14 +1062,14 @@ export default function VehicleJobInspectionModal({ jobId, onHide, onSaved }) {
                               {ticked.map((c) => (
                                 <span key={c.id} className="d-inline-flex align-items-center gap-2 rounded-pill border border-success-subtle bg-success-subtle text-success-emphasis ps-3 pe-2 py-1 small fw-semibold">
                                   <Icon icon="mdi:check-circle" width="16" height="16" />{c.name}{c.price != null && <span className="fw-normal">{money(c.price)}</span>}
-                                  {!readOnly && <button type="button" className="btn btn-sm p-0 border-0 text-success-emphasis lh-1" title="Remove from the repair list" aria-label={`Remove ${c.name}`} onClick={() => toggleChild(c)}><Icon icon="mdi:close-circle" width="18" height="18" /></button>}
+                                  {!readOnly && <button type="button" className="btn btn-sm p-0 border-0 text-success-emphasis lh-1" title="Remove from the labour list" aria-label={`Remove ${c.name}`} onClick={() => toggleChild(c)}><Icon icon="mdi:close-circle" width="18" height="18" /></button>}
                                 </span>
                               ))}
                             </div>
                           )}
                           {g.children.length > 0 && showAll && (
                             <>
-                              {ticked.length === 0 && <div className="small text-muted mb-2">Tick the child types that apply. Each one is added to the Repair list.</div>}
+                              {ticked.length === 0 && <div className="small text-muted mb-2">Tick the child types that apply. Each one is added to the Labour list.</div>}
                               {g.children.length > 8 && (
                                 <FormControl size="sm" className="mb-2" placeholder={`Search in ${g.parent}…`} value={childQ[g.parent] || ""} onChange={(e) => setChildQ((m) => ({ ...m, [g.parent]: e.target.value }))} aria-label={`Search ${g.parent} child types`} />
                               )}
@@ -1070,29 +1122,31 @@ export default function VehicleJobInspectionModal({ jobId, onHide, onSaved }) {
                   if (r.child) await toggleChild(r.child);   // found by a child type: it is ticked as well
                 };
                 return (
-                  <div className="mt-2 position-relative">
-                    <div className="input-group input-group-sm">
-                      <span className="input-group-text"><Icon icon="mdi:magnify" width="16" height="16" /></span>
+                  <div className="vj-addt">
+                    <div className="vj-addt-h"><span className="vj-addt-ic"><Icon icon="mdi:plus" width="20" height="20" /></span><div><b>Add another labour type</b><small>Search the labour types of any department. Click one to add it. A child type you find is ticked for you.</small></div></div>
+                    <div className="vj-sg">
+                      <span className="vj-sg-ic" onMouseDown={(e) => { e.preventDefault(); document.getElementById("vj-rt-search")?.focus(); }}><Icon icon="mdi:magnify" width="22" height="22" /></span>
                       <FormControl
-                        size="sm" value={rtQ} placeholder="Search a repair type or child type (all departments) to add…"
-                        onChange={(e) => { setRtQ(e.target.value); setRtOpen(true); }} onFocus={() => setRtOpen(true)} onBlur={() => setTimeout(() => setRtOpen(false), 180)}
-                        aria-label="Search repair types of all departments" autoComplete="off"
+                        id="vj-rt-search" value={rtQ} placeholder="Type a labour type or child type, e.g. brake, oil, wash…"
+                        onChange={(e) => { setRtQ(e.target.value); setRtOpen(true); }} onFocus={() => setRtOpen(true)}
+                        aria-label="Search labour types of all departments" autoComplete="off"
                       />
-                      {rtQ && <button type="button" className="btn btn-outline-secondary" aria-label="Clear search" onMouseDown={(e) => e.preventDefault()} onClick={() => setRtQ("")}><Icon icon="mdi:close" width="16" height="16" /></button>}
+                      {rtQ && <button type="button" className="vj-sg-x" aria-label="Clear search" onMouseDown={(e) => e.preventDefault()} onClick={() => { setRtQ(""); document.getElementById("vj-rt-search")?.focus(); }}><Icon icon="mdi:close" width="18" height="18" /></button>}
+                      <button type="button" className="vj-sg-x" aria-label={rtOpen ? "Hide the list" : "Show the list"} onMouseDown={(e) => e.preventDefault()} onClick={() => setRtOpen((v) => !v)}><Icon icon={rtOpen ? "mdi:chevron-up" : "mdi:chevron-down"} width="22" height="22" /></button>
                     </div>
                     {rtOpen && (
-                      <div className="border rounded-3 bg-white shadow position-absolute w-100 mt-1" style={{ zIndex: 30, maxHeight: 280, overflowY: "auto" }} role="listbox">
-                        {rows.length === 0 && <div className="small text-muted p-3">No repair type matches “{rtQ}”.</div>}
+                      <div className="vj-sr" role="listbox">
+                        <div className="vj-sr-n">{rows.length === 0 ? "No match" : rows.length > 40 ? `Showing 40 of ${rows.length}. Type more to narrow down.` : `${rows.length} found`}</div>
+                        {rows.length === 0 && <div className="vj-sr-e">No labour type matches “{rtQ}”.</div>}
                         {rows.slice(0, 40).map((r) => (
-                          <button key={r.key} type="button" role="option" className="d-flex align-items-center gap-2 w-100 text-start border-0 bg-transparent px-3 py-2 border-bottom" onMouseDown={(e) => e.preventDefault()} onClick={() => pick(r)}>
-                            <Icon icon={r.child ? "mdi:subdirectory-arrow-right" : "mdi:wrench-cog-outline"} width="16" height="16" className="text-muted flex-shrink-0" />
-                            <span className="flex-grow-1" style={{ minWidth: 0 }}>
-                              {r.child ? <><span className="text-muted">{r.g.parent} › </span><b>{r.child.name}</b>{r.child.price != null && <span className="text-muted"> · {money(r.child.price)}</span>}</> : <b>{r.g.parent}</b>}
+                          <button key={r.key} type="button" role="option" className="vj-sr-i" onClick={() => pick(r)}>
+                            <span className="vj-sr-ic"><Icon icon={r.child ? "mdi:subdirectory-arrow-right" : "mdi:wrench-cog-outline"} width="18" height="18" /></span>
+                            <span className="vj-sr-t">
+                              {r.child ? <><b>{r.child.name}</b><small>{r.g.parent}{r.child.price != null ? ` · ${money(r.child.price)}` : ""}</small></> : <><b>{r.g.parent}</b><small>Labour type</small></>}
                             </span>
-                            <Badge bg={r.g.isCurrent ? "success-subtle" : "light"} text={r.g.isCurrent ? "success-emphasis" : "dark"} className="border fw-normal flex-shrink-0">{r.g.department}{r.g.isCurrent ? " (this dept)" : ""}</Badge>
+                            <span className={`vj-sr-d ${r.g.isCurrent ? "cur" : ""}`}>{r.g.department}{r.g.isCurrent ? " · this dept" : ""}</span>
                           </button>
                         ))}
-                        {rows.length > 40 && <div className="small text-muted px-3 py-2">Showing 40 of {rows.length}. Type more to narrow down.</div>}
                       </div>
                     )}
                   </div>
@@ -1101,12 +1155,12 @@ export default function VehicleJobInspectionModal({ jobId, onHide, onSaved }) {
             </Card>
 
             {/* Repair list */}
-            <Card anchor="repair" title="Repair list" icon="mdi:clipboard-list-outline" color="#16a34a" defaultOpen done={active.length > 0} summary={`${active.length} item(s) · Total ${money(repairGross)}${pct > 0 ? ` (incl. +${pct}%)` : ""}`} hint="Shown in Client Approval (Stage 9). Items can be added, removed or alternated."
+            <Card anchor="repair" title="Labour list" icon="mdi:clipboard-list-outline" done={active.length > 0} summary={`${active.length} item(s) · Total ${money(repairGross)}${pct > 0 ? ` (incl. +${pct}%)` : ""}`} hint="Shown in Client Approval (Stage 9). Items can be added, removed or alternated."
               right={<span className="badge text-bg-dark fs-6 fw-semibold">Total {money(repairGross)}</span>}>
               <Table size="sm" responsive className="align-middle mb-2">
-                <thead><tr><th>#</th><th>Repair item</th><th>Type</th><th className="text-end" style={{ width: 80 }}>Qty</th><th className="text-end">Unit price</th><th className="text-end">Amount</th><th /></tr></thead>
+                <thead><tr><th>#</th><th>Labour item</th><th>Type</th><th className="text-end" style={{ width: 80 }}>Qty</th><th className="text-end">Unit price</th><th className="text-end">Amount</th><th /></tr></thead>
                 <tbody>
-                  {active.length === 0 && <tr><td colSpan={7} className="text-muted small">No repair items yet.</td></tr>}
+                  {active.length === 0 && <tr><td colSpan={7} className="text-muted small">No labour items yet.</td></tr>}
                   {active.map((r, n) => (
                     editId === r.id ? (
                       <tr key={r.id}>
@@ -1120,7 +1174,7 @@ export default function VehicleJobInspectionModal({ jobId, onHide, onSaved }) {
                       </tr>
                     ) : (
                       <tr key={r.id}>
-                        <td>{n + 1}</td><td>{r.description}{r.isManual && <Badge bg="warning" text="dark" className="ms-2 fw-semibold" title="Typed in by hand (not from the repair type list)">Manual entry</Badge>}{wOn && <div><ClaimPill on={Boolean(r.warrantyClaim)} disabled={readOnly} onChange={(v) => toggleClaim(r, v)} /></div>}</td><td className="small text-muted">{r.repairType || "-"}</td><td className="text-end">
+                        <td>{n + 1}</td><td>{r.description}{r.isManual && <Badge bg="warning" text="dark" className="ms-2 fw-semibold" title="Typed in by hand (not from the labour type list)">Manual entry</Badge>}{wOn && <div><ClaimPill on={Boolean(r.warrantyClaim)} disabled={readOnly} onChange={(v) => toggleClaim(r, v)} /></div>}</td><td className="small text-muted">{r.repairType || "-"}</td><td className="text-end">
                           {readOnly ? (r.qty || 1) : (
                             <FormControl size="sm" type="number" min="1" step="1" className="text-end vj-qty" aria-label="Quantity" value={qtyLive[r.id] ?? (r.qty || 1)}
                               onChange={(e) => setQtyLive((m) => ({ ...m, [r.id]: e.target.value }))} onBlur={() => commitQty(r)} onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()} />
@@ -1157,14 +1211,14 @@ export default function VehicleJobInspectionModal({ jobId, onHide, onSaved }) {
               </Table>
               {!readOnly && (
                 <div className="border rounded-3 p-2 bg-body-tertiary">
-                  <div className="small fw-semibold mb-2"><Icon icon="mdi:plus-circle-outline" width="16" height="16" className="me-1" />Add a new repair item</div>
+                  <div className="small fw-semibold mb-2"><Icon icon="mdi:plus-circle-outline" width="16" height="16" className="me-1" />Add a new labour item</div>
                   <Row className="g-2 align-items-end">
                     <Col xs={12} md={4}>
-                      <Form.Label htmlFor="ri-desc" className="small fw-semibold mb-1">Repair item <span className="text-danger">*</span></Form.Label>
+                      <Form.Label htmlFor="ri-desc" className="small fw-semibold mb-1">Labour item <span className="text-danger">*</span></Form.Label>
                       <FormControl id="ri-desc" size="sm" autoComplete="off" maxLength={300} placeholder="e.g. Front brake pad replacement" value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} />
                     </Col>
                     <Col xs={12} md={3}>
-                      <Form.Label htmlFor="ri-type" className="small fw-semibold mb-1">Repair type <span className="text-muted fw-normal">(optional)</span></Form.Label>
+                      <Form.Label htmlFor="ri-type" className="small fw-semibold mb-1">Labour type <span className="text-muted fw-normal">(optional)</span></Form.Label>
                       <FormSelect id="ri-type" size="sm" value={form.repairType} onChange={(e) => setForm({ ...form, repairType: e.target.value })}><option value="">No type</option>{typeOptions.map((t) => <option key={t} value={t}>{t}</option>)}</FormSelect>
                     </Col>
                     <Col xs={4} md={1}>
@@ -1179,7 +1233,7 @@ export default function VehicleJobInspectionModal({ jobId, onHide, onSaved }) {
                   </Row>
                 </div>
               )}
-              <PriceAdjust title="Price adjustment · Repair" sub="Added to the unit price of every repair item above (you can also set a different % on each item). Spare parts have their own adjustment."
+              <PriceAdjust title="Price adjustment · Labour" sub="Added to the unit price of every labour item above (you can also set a different % on each item). Spare parts have their own adjustment."
                 value={String(pct)} options={pctOptions.map((p) => ({ value: String(p), label: p === 0 ? "None" : `+${p}%` }))} onChange={(v) => changeMarkup(Number(v))}
                 disabled={readOnly || savingMarkup} busy={savingMarkup} base={repairBase} final={repairGross} pctNow={pct} showAdj={showAdj} onShowAdj={setShowAdj} switchId="pa-show-repair" empty={active.length === 0} />
               {old.length > 0 && (
@@ -1193,15 +1247,18 @@ export default function VehicleJobInspectionModal({ jobId, onHide, onSaved }) {
                 </div>
               )}
             </Card>
+            </div>
 
-            <Card anchor="sign" title="Signature of Head mechanic" icon="mdi:draw" color="#d97706" right={<Button size="sm" variant="outline-dark" onClick={() => setShowEstimate(true)}><Icon icon="mdi:file-document-outline" width="16" height="16" /> View estimate</Button>} done={signed} summary={signed ? `Signed by ${data.inspection.signedByName}` : "Not signed yet"} hint={signed ? "Signed" : "Select the head mechanic, draw the signature and press Sign & complete."}>
+            <div className="vj-pane" style={{ display: curTab === "sign" ? "block" : "none" }}>
+            <Card anchor="sign" title="Signature of Head mechanic" icon="mdi:draw" right={<Button size="sm" variant="outline-dark" onClick={() => setShowEstimate(true)}><Icon icon="mdi:file-document-outline" width="16" height="16" /> View estimate</Button>} done={signed} summary={signed ? `Signed by ${data.inspection.signedByName}` : "Not signed yet"} hint={signed ? "Signed" : "Select the head mechanic, draw the signature and press Sign & complete."}>
               <div className="mb-2"><EmployeePicker value={signer} onChange={setSigner} employees={people} disabled={readOnly || signed} /></div>
               {signed
                 ? (data.inspection.signatureImage ? <img src={data.inspection.signatureImage} alt="Head mechanic signature" style={{ maxWidth: "100%", height: 100, border: "1px solid #e2e8f0", borderRadius: 8, background: "#fff" }} /> : null)
                 : <SignaturePad onChange={setSignature} disabled={readOnly} />}
             </Card>
             {error && <Alert variant="danger" className="py-2 mb-0">{error}</Alert>}
-          </CardCtl.Provider>
+            </div>
+          </>
         )}
       </Modal.Body>
       <Modal.Footer>

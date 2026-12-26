@@ -1,10 +1,12 @@
 "use client";
 
-import { useState } from "react";
-import { Alert, Badge, Button, ButtonGroup, Col, FormControl, FormSelect, ProgressBar, Row, Table } from "react-bootstrap";
+import { useEffect, useState } from "react";
+import { Alert, Badge, Button, ButtonGroup, Col, FormControl, FormSelect, Modal, ProgressBar, Row, Table } from "react-bootstrap";
 import { Icon } from "@iconify/react";
 import { useInvGetQuery } from "@/store/features/apiSlice";
-import { Empty, Loader, Panel, StatCard, StatusBadge, SubTabs, money, qtyFmt, when } from "./inventoryUi";
+import { Empty, Loader, MoveBadge, Panel, StatCard, StatusBadge, SubTabs, money, qtyFmt, when } from "./inventoryUi";
+import { useGetDepartmentIssuesQuery, useGetMovementSignatureQuery } from "./inventoryDepartmentApi";
+import { useGetIssueDepartmentsQuery } from "@/app/(admin)/crm/components/inventoryJobIssueApi";
 
 const Err = ({ retry }) => <Alert variant="danger" className="d-flex justify-content-between align-items-center"><span>Failed to load the report.</span><Button size="sm" variant="outline-danger" onClick={retry}>Retry</Button></Alert>;
 
@@ -211,6 +213,109 @@ function MarginReport() {
   );
 }
 
+/* ---------- Stock issued to departments (no job): who took what, with the signature ---------- */
+function SignatureModal({ id, onClose }) {
+  const { data, isFetching, isError } = useGetMovementSignatureQuery(id);
+  return (
+    <Modal show onHide={onClose} centered size="sm">
+      <Modal.Header closeButton><Modal.Title className="fs-6">Signature</Modal.Title></Modal.Header>
+      <Modal.Body>
+        {isFetching ? <Loader /> : isError || !data ? <div className="text-muted small">No signature was saved for this issue.</div> : (
+          <>
+            <div className="fw-semibold">{data.technician || "(not recorded)"}</div>
+            <div className="small text-muted mb-2">{[data.department, `${qtyFmt(data.qty)} ${data.part}`, data.createdAt && when(data.createdAt)].filter(Boolean).join(" · ")}</div>
+            {data.signature ? <img src={data.signature} alt="Signature" className="border rounded w-100 bg-white" /> : <div className="text-muted small">No signature was saved for this issue.</div>}
+          </>
+        )}
+      </Modal.Body>
+    </Modal>
+  );
+}
+function DepartmentIssuesReport() {
+  const [from, setFrom] = useState("");
+  const [to, setTo] = useState("");
+  const [departmentId, setDepartmentId] = useState("");
+  const [q, setQ] = useState("");
+  const [technician, setTechnician] = useState("");
+  const [dq, setDq] = useState({ q: "", technician: "" });
+  const [view, setView] = useState("dept");
+  const [sign, setSign] = useState(null);
+  useEffect(() => { const t = setTimeout(() => setDq({ q: q.trim(), technician: technician.trim() }), 300); return () => clearTimeout(t); }, [q, technician]);
+  const { data: depts = [] } = useGetIssueDepartmentsQuery();
+  const { data, isLoading, isFetching, isError, refetch } = useGetDepartmentIssuesQuery({ from, to, departmentId, q: dq.q, technician: dq.technician });
+  const summary = data?.summary || [], byItem = data?.byItem || [], rows = data?.rows || [], totals = data?.totals || { issued: 0, returned: 0, value: 0, departments: 0 };
+  const filtered = Boolean(from || to || departmentId || q || technician);
+  const net = (r) => Math.round((r.issued - r.returned) * 100) / 100;
+  const colsDept = [{ label: "Department", value: (r) => r.department }, { label: "Items", value: (r) => r.items }, { label: "Qty issued", value: (r) => r.issued }, { label: "Qty returned", value: (r) => r.returned }, { label: "Net qty", value: (r) => net(r) }, { label: "Cost value (LKR)", value: (r) => r.value }, { label: "Last movement", value: (r) => (r.lastAt ? String(r.lastAt).slice(0, 10) : "") }];
+  const colsItem = [{ label: "Department", value: (r) => r.department }, { label: "Item", value: (r) => r.item }, { label: "Part no", value: (r) => r.partNo }, { label: "Unit", value: (r) => r.unit }, { label: "Qty issued", value: (r) => r.issued }, { label: "Qty returned", value: (r) => r.returned }, { label: "Net qty", value: (r) => net(r) }, { label: "Cost value (LKR)", value: (r) => r.value }];
+  const colsRows = [{ label: "Date", value: (r) => String(r.createdAt || "").replace("T", " ").slice(0, 16) }, { label: "Type", value: (r) => r.type }, { label: "Department", value: (r) => r.department }, { label: "Item", value: (r) => r.item }, { label: "Part no", value: (r) => r.partNo }, { label: "Qty", value: (r) => r.qty }, { label: "Unit", value: (r) => r.unit }, { label: "Unit cost", value: (r) => r.unitCost }, { label: "Value", value: (r) => r.value }, { label: "Technician", value: (r) => r.technician }, { label: "Location", value: (r) => r.location }, { label: "Entered by", value: (r) => r.by }, { label: "Note", value: (r) => r.note }];
+  const exportNow = () => (view === "dept" ? exportCsv("department-issues-by-department", colsDept, summary) : view === "item" ? exportCsv("department-issues-by-item", colsItem, byItem) : exportCsv("department-issues-movements", colsRows, rows));
+  const empty = view === "dept" ? summary.length === 0 : view === "item" ? byItem.length === 0 : rows.length === 0;
+  return (
+    <>
+      <Row className="g-3 mb-3">
+        <Col xs={6} xl={3}><StatCard icon="mdi:domain" label="Departments" value={totals.departments} sub={filtered ? "in this filter" : "that took stock"} color="#2563eb" /></Col>
+        <Col xs={6} xl={3}><StatCard icon="mdi:package-up" label="Qty issued" value={qtyFmt(totals.issued)} color="#d97706" /></Col>
+        <Col xs={6} xl={3}><StatCard icon="mdi:undo-variant" label="Qty returned" value={qtyFmt(totals.returned)} color="#0891b2" /></Col>
+        <Col xs={6} xl={3}><StatCard icon="mdi:cash-multiple" label="Net cost value" value={`LKR ${money(totals.value)}`} sub="issued minus returned" color="#059669" /></Col>
+      </Row>
+      <Panel
+        title="Stock issued to departments"
+        icon="mdi:domain"
+        action={
+          <div className="d-flex gap-2 flex-wrap align-items-center">
+            <FormControl size="sm" type="date" style={{ width: 150 }} value={from} max={to || undefined} onChange={(e) => setFrom(e.target.value)} title="From" />
+            <FormControl size="sm" type="date" style={{ width: 150 }} value={to} min={from || undefined} onChange={(e) => setTo(e.target.value)} title="To" />
+            <FormSelect size="sm" style={{ width: 170 }} value={departmentId} onChange={(e) => setDepartmentId(e.target.value)} title="Department"><option value="">All departments</option>{depts.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}</FormSelect>
+            <FormControl size="sm" style={{ width: 160 }} value={q} onChange={(e) => setQ(e.target.value)} placeholder="Item / part no" />
+            <FormControl size="sm" style={{ width: 150 }} value={technician} onChange={(e) => setTechnician(e.target.value)} placeholder="Technician" />
+            {filtered && <Button size="sm" variant="outline-secondary" onClick={() => { setFrom(""); setTo(""); setDepartmentId(""); setQ(""); setTechnician(""); }}>Clear</Button>}
+            <CsvButton onClick={exportNow} disabled={empty} />
+          </div>
+        }
+      >
+        <ButtonGroup size="sm" className="mb-3 flex-wrap">{[["dept", "By department"], ["item", "By item"], ["moves", "Every movement"]].map(([k, l]) => <Button key={k} variant={view === k ? "primary" : "outline-secondary"} onClick={() => setView(k)}>{l}</Button>)}</ButtonGroup>
+        {isFetching && !isLoading && <small className="text-muted ms-2">Updating...</small>}
+        {isLoading ? <Loader /> : isError ? <Err retry={refetch} /> : empty ? <Empty text={filtered ? "Nothing matches these filters" : "No stock has been issued to a department yet"} icon="mdi:domain" /> : view === "dept" ? (
+          <Table responsive hover className="align-middle mb-0">
+            <thead className="table-light"><tr><th>Department</th><th className="text-end">Items</th><th className="text-end">Issued</th><th className="text-end">Returned</th><th className="text-end">Net qty</th><th className="text-end">Cost value (LKR)</th><th>Last movement</th><th /></tr></thead>
+            <tbody>{summary.map((r) => (
+              <tr key={r.departmentId}><td className="fw-semibold">{r.department}</td><td className="text-end">{r.items}</td><td className="text-end">{qtyFmt(r.issued)}</td><td className="text-end">{qtyFmt(r.returned)}</td>
+                <td className="text-end fw-semibold">{qtyFmt(net(r))}</td><td className="text-end fw-semibold">{money(r.value)}</td><td className="small text-nowrap">{r.lastAt ? when(r.lastAt) : "-"}</td>
+                <td className="text-end"><Button size="sm" variant="outline-secondary" onClick={() => { setDepartmentId(String(r.departmentId)); setView("item"); }}>Items</Button></td></tr>
+            ))}</tbody>
+            <tfoot className="table-light"><tr><td className="fw-semibold">Total</td><td /><td className="text-end fw-semibold">{qtyFmt(totals.issued)}</td><td className="text-end fw-semibold">{qtyFmt(totals.returned)}</td><td className="text-end fw-semibold">{qtyFmt(Math.round((totals.issued - totals.returned) * 100) / 100)}</td><td className="text-end fw-semibold">{money(totals.value)}</td><td colSpan={2} /></tr></tfoot>
+          </Table>
+        ) : view === "item" ? (
+          <Table responsive hover className="align-middle mb-0">
+            <thead className="table-light"><tr><th>Department</th><th>Item</th><th className="text-end">Issued</th><th className="text-end">Returned</th><th className="text-end">Net qty</th><th className="text-end">Cost value (LKR)</th></tr></thead>
+            <tbody>{byItem.map((r) => (
+              <tr key={`${r.departmentId}-${r.partId}`}><td className="small">{r.department}</td><td><div className="fw-semibold">{r.item}</div>{r.partNo && <small className="text-muted">{r.partNo}</small>}</td>
+                <td className="text-end">{qtyFmt(r.issued)} <small className="text-muted">{r.unit}</small></td><td className="text-end">{qtyFmt(r.returned)}</td><td className="text-end fw-semibold">{qtyFmt(net(r))}</td><td className="text-end">{money(r.value)}</td></tr>
+            ))}</tbody>
+          </Table>
+        ) : (
+          <>
+            <Table responsive hover className="align-middle mb-0">
+              <thead className="table-light"><tr><th>Date</th><th>Type</th><th>Department</th><th>Item</th><th className="text-end">Qty</th><th className="text-end">Value (LKR)</th><th>Technician</th><th>Entered by</th><th>Note</th><th /></tr></thead>
+              <tbody>{rows.map((r) => (
+                <tr key={r.id}><td className="small text-nowrap">{when(r.createdAt)}</td><td><MoveBadge type={r.type} /></td><td className="small">{r.department}</td>
+                  <td><div className="fw-semibold">{r.item}</div>{r.partNo && <small className="text-muted">{r.partNo}</small>}</td>
+                  <td className={`text-end fw-bold text-nowrap ${r.type === "ISSUE" ? "text-danger" : "text-success"}`}>{r.type === "ISSUE" ? "-" : "+"}{qtyFmt(r.qty)} <small className="text-muted fw-normal">{r.unit}</small></td>
+                  <td className="text-end">{money(r.value)}</td><td className="small">{r.technician || "-"}</td><td className="small">{r.by || "-"}</td><td className="small text-muted">{r.note || "-"}</td>
+                  <td className="text-end">{r.hasSignature && <Button size="sm" variant="outline-secondary" title="Show the signature" onClick={() => setSign(r.id)}><Icon icon="mdi:draw" width="16" height="16" /></Button>}</td></tr>
+              ))}</tbody>
+            </Table>
+            {data?.truncated && <small className="text-muted d-block mt-2">Showing the latest 2000 movements. Use the dates or filters to narrow the list. The totals above cover everything in the filter.</small>}
+          </>
+        )}
+        <small className="text-muted d-block mt-2">Only stock issued to a department (not to a job). Cost value = the cost of the stock when it left, minus the cost when it came back.</small>
+      </Panel>
+      {sign && <SignatureModal id={sign} onClose={() => setSign(null)} />}
+    </>
+  );
+}
+
 export default function ReportsTab() {
   const [sub, setSub] = useState("reorder");
   return (
@@ -224,6 +329,7 @@ export default function ReportsTab() {
           { key: "movers", label: "Fast / slow / dead", icon: "mdi:speedometer" },
           { key: "usage", label: "Parts usage", icon: "mdi:wrench-cog-outline" },
           { key: "margin", label: "Profit margin", icon: "mdi:chart-line" },
+          { key: "dept", label: "Department issues", icon: "mdi:domain" },
         ]}
       />
       {sub === "reorder" && <ReorderReport />}
@@ -231,6 +337,7 @@ export default function ReportsTab() {
       {sub === "movers" && <MoversReport />}
       {sub === "usage" && <UsageReport />}
       {sub === "margin" && <MarginReport />}
+      {sub === "dept" && <DepartmentIssuesReport />}
     </>
   );
 }
